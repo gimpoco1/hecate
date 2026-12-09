@@ -34,7 +34,8 @@
   .onboarding-art { padding: 6px 0; }
   .onboarding-art > svg { max-height: 30dvh; }
   .onboarding-feature-art { height: 100%; }
-  .onboarding-feature-art > span { width: min(80px, 38%); height: min(72px, 48%); border-radius: 18px; }
+  .onboarding-feature-art > span { width: min(80px, 38%); height: min(72px, 48%); border-radius: 18px; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+  .onboarding-feature-art > span > svg { max-width: 85%; max-height: 85%; }
   .onboarding h1 { margin-bottom: 12px; }
   .onboarding-caption { margin-top: 10px; }
   .onboarding-layout { row-gap: 8px; }

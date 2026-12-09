@@ -36,7 +36,9 @@ import {
   INACTIVITY_REMINDER_DURATIONS,
 } from "./reminderDurations";
 import {
+  lazy,
   memo,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -45,6 +47,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { App as CapacitorApp } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import { ActionSheet, ActionSheetButtonStyle } from "@capacitor/action-sheet";
@@ -78,7 +81,6 @@ import {
   reconcileAchievementUnlocks,
   syncAchievementUnlocks,
 } from "./achievementUnlocks";
-import { cityMilestoneProgress } from "./badges";
 import { createJourneyRecordingTracker } from "./journeyRecording";
 import {
   JOURNEY_SPEED_STOP_MESSAGE,
@@ -108,10 +110,10 @@ import { requestDeviceHeadingPermission } from "./deviceHeading";
 import { AchievementCelebration } from "./components/AchievementCelebration";
 import { AccountLoadingScreen } from "./components/AccountLoadingScreen";
 import { FavoritePlaceEditor } from "./components/FavoritePlaceEditor";
-import { CityLevelStars } from "./components/CityLevelStars";
+import { MapLeaderboardButton } from "./components/MapLeaderboardButton";
+import { openPublicLeaderboard, type LeaderboardDestination } from "./leaderboardBrowser";
 import {
   CityMilestones,
-  JOURNEY_CITY_MILESTONES_TITLE_ID,
   type CityMilestoneProgress,
 } from "./components/CityMilestones";
 import { GlobalMilestonesSheet } from "./components/WorldMilestones";
@@ -377,11 +379,6 @@ async function sendAchievementNotification(
 function formatDistance(distance: number) {
   if (distance < 1) return `${Math.round(distance * 1000)} m`;
   return `${formatNumber(distance, distance >= 10 ? 1 : 2)} km`;
-}
-
-function formatRemainingDistance(distance: number) {
-  if (distance < 1) return `${Math.round(distance * 1000)} m`;
-  return `${formatNumber(distance, 1)} km`;
 }
 
 function formatDiscoveryPercentage(
@@ -818,6 +815,10 @@ async function retryGpxImportOperation(
   throw lastError;
 }
 
+const NativeLeaderboard = lazy(() =>
+  import("./components/WebLeaderboard").then(module => ({ default: module.WebLeaderboard })),
+);
+
 export default function App() {
   useEdgeSwipeBack();
   useAppTranslation();
@@ -904,6 +905,12 @@ export default function App() {
   trackingStateRef.current = tracking;
   const [zoom, setZoom] = useState(initialLocation ? 14 : 1.35);
   const [syncOpen, setSyncOpen] = useState(false);
+  const [leaderboardDestination, setLeaderboardDestination] = useState<LeaderboardDestination | null>(null);
+  const closeLeaderboard = useCallback(() => setLeaderboardDestination(null), []);
+  const openLeaderboard = (destination: LeaderboardDestination): void => {
+    if (Capacitor.isNativePlatform()) setLeaderboardDestination(destination);
+    else openPublicLeaderboard(destination);
+  };
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   useEffect(() => {
     if (feedbackOpen && authReady && !accountUserId) setSyncOpen(true);
@@ -1155,8 +1162,6 @@ export default function App() {
     null,
   );
   const cityLookupAbortRef = useRef<AbortController | null>(null);
-  const viewCityLookupAbortRef = useRef<AbortController | null>(null);
-  const viewCityLookupGenerationRef = useRef(0);
   const lastPointRef = useRef<Coordinate | undefined>(undefined);
   const activeWalkRef = useRef<ActiveWalk | null>(null);
   const journeyHistory = useMemo(() => historyEntries.filter(journey => journey.points.length >= 2 && journey.journeyId !== activeWalkRef.current?.id).sort((a, b) => b.startedAt - a.startedAt), [historyEntries, tracking]);
@@ -1217,8 +1222,6 @@ export default function App() {
   const discoveryUiRefreshTimerRef = useRef<number | null>(null);
   const journeyAnimationRef = useRef<Animation | null>(null);
   const journeyExpandedRef = useRef(false);
-  const journeyMilestonesScrollFrameRef = useRef<number | null>(null);
-  const pendingMilestonesScrollRef = useRef(false);
   const initialMapFocusUserRef = useRef<string | null>(null);
   const suppressJourneyClickRef = useRef(false);
   const previewMapRef = useRef<MapLibreMap | null>(null);
@@ -1345,12 +1348,13 @@ export default function App() {
     const wasFollowing = followCameraEnabledRef.current;
     followCameraEnabledRef.current = false;
     focusFirstTrackingPointRef.current = false;
-    setFollowingUser(false);
     if (resumeCenterFrameRef.current !== null) cancelAnimationFrame(resumeCenterFrameRef.current);
     resumeCenterFrameRef.current = null;
     stopFollowCameraAnimation();
-    if (wasFollowing) mapRef.current?.stop();
-    viewCityLookupGenerationRef.current += 1;
+    if (wasFollowing) {
+      setFollowingUser(false);
+      mapRef.current?.stop();
+    }
   }, [stopFollowCameraAnimation]);
   const scheduleDiscoveryUiRefresh = useCallback(() => {
     if (discoveryUiRefreshTimerRef.current !== null) return;
@@ -1452,13 +1456,6 @@ export default function App() {
     : null;
   const currentCityDistance =
     isCityScale ? summaryCityProgress?.distance ?? null : discoveryDistance;
-  const currentCityMilestone = currentCityDistance === null ? null : cityMilestoneProgress(currentCityDistance);
-  const currentCityMilestoneRemaining = currentCityMilestone?.next && currentCityDistance !== null
-    ? Math.max(0, currentCityMilestone.next.thresholdKm - currentCityDistance)
-    : 0;
-  const currentCityMilestoneLevel = currentCityMilestone?.next
-    ? currentCityMilestone.next.level - 1
-    : 3;
   const summaryCityPercentage = summaryCityProgress?.percentage ?? null;
   const discoveryLabel = accountUserId
     ? formatDiscoveryPercentage(
@@ -1866,8 +1863,6 @@ export default function App() {
         cancelAnimationFrame(journeyDragFrameRef.current);
       if (journeySettleFrameRef.current !== null)
         cancelAnimationFrame(journeySettleFrameRef.current);
-      if (journeyMilestonesScrollFrameRef.current !== null)
-        cancelAnimationFrame(journeyMilestonesScrollFrameRef.current);
       if (resumeCenterFrameRef.current !== null)
         cancelAnimationFrame(resumeCenterFrameRef.current);
       stopFollowCameraAnimation();
@@ -3313,10 +3308,6 @@ export default function App() {
   }, [activeCity, currentPoint]);
 
   useEffect(() => {
-    viewCityLookupGenerationRef.current += 1;
-    const generation = viewCityLookupGenerationRef.current;
-    viewCityLookupAbortRef.current?.abort();
-    viewCityLookupAbortRef.current = null;
     if (!isCityScale || !viewCenter) {
       setViewCityLoading(false);
       return;
@@ -3331,35 +3322,23 @@ export default function App() {
     setViewedCity(null);
     setViewCityLoading(true);
     const controller = new AbortController();
-    viewCityLookupAbortRef.current = controller;
     // A map pan should settle before asking for an uncached city boundary.
     const timer = window.setTimeout(() => {
-      if (viewCityLookupGenerationRef.current !== generation) return;
       void fetchCityBoundary(viewCenter, controller.signal)
         .then((city) => {
-          if (
-            !controller.signal.aborted &&
-            viewCityLookupGenerationRef.current === generation
-          )
-            setViewedCity(city);
+          if (!controller.signal.aborted) setViewedCity(city);
         })
         .catch((error) => {
           if (!controller.signal.aborted)
             console.warn("Map city lookup failed", errorDiagnostic(error));
         })
         .finally(() => {
-          if (
-            !controller.signal.aborted &&
-            viewCityLookupGenerationRef.current === generation
-          )
-            setViewCityLoading(false);
+          if (!controller.signal.aborted) setViewCityLoading(false);
         });
     }, 500);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
-      if (viewCityLookupAbortRef.current === controller)
-        viewCityLookupAbortRef.current = null;
     };
   }, [cachedViewCity, isCityScale, viewCenter]);
 
@@ -3442,7 +3421,7 @@ export default function App() {
     );
   }, []);
   const onViewChange = useCallback((center: { lng: number; lat: number }, viewZoom: number) => {
-    setViewCenter(center);
+    setViewCenter(current => current?.lng === center.lng && current.lat === center.lat ? current : center);
     onZoomChange(viewZoom);
   }, [onZoomChange]);
 
@@ -4807,59 +4786,6 @@ export default function App() {
     [],
   );
 
-  const scrollToCityMilestones = useCallback((behavior: ScrollBehavior) => {
-    const overview = journeyCardRef.current?.querySelector(
-      ".journey-overview",
-    ) as HTMLElement | null;
-    const title = overview?.querySelector(
-      `#${JOURNEY_CITY_MILESTONES_TITLE_ID}`,
-    );
-    const section = title?.closest("section");
-    if (!overview || !section) return false;
-    const top =
-      section.getBoundingClientRect().top -
-      overview.getBoundingClientRect().top +
-      overview.scrollTop;
-    overview.scrollTo({
-      behavior,
-      top,
-    });
-    return true;
-  }, []);
-
-  const openJourneyAtCityMilestones = useCallback(() => {
-    const scrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)")
-      .matches
-      ? "auto"
-      : "smooth";
-    pendingMilestonesScrollRef.current = true;
-    settleJourneySheet(true);
-    if (!journeyExpandedRef.current) return;
-    if (journeyMilestonesScrollFrameRef.current !== null)
-      cancelAnimationFrame(journeyMilestonesScrollFrameRef.current);
-    journeyMilestonesScrollFrameRef.current = requestAnimationFrame(() => {
-      journeyMilestonesScrollFrameRef.current = null;
-      if (scrollToCityMilestones(scrollBehavior)) {
-        pendingMilestonesScrollRef.current = false;
-      }
-    });
-  }, [scrollToCityMilestones, settleJourneySheet]);
-
-  useEffect(() => {
-    if (!citiesExpanded || !pendingMilestonesScrollRef.current) return;
-    const scrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)")
-      .matches
-      ? "auto"
-      : "smooth";
-    if (journeyMilestonesScrollFrameRef.current !== null)
-      cancelAnimationFrame(journeyMilestonesScrollFrameRef.current);
-    journeyMilestonesScrollFrameRef.current = requestAnimationFrame(() => {
-      journeyMilestonesScrollFrameRef.current = null;
-      scrollToCityMilestones(scrollBehavior);
-      pendingMilestonesScrollRef.current = false;
-    });
-  }, [citiesExpanded, scrollToCityMilestones]);
-
   const beginJourneyDrag = (event: React.PointerEvent<HTMLElement>) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
@@ -5482,17 +5408,16 @@ export default function App() {
     : (simulationPoint || locationIsCurrent) ? t("Center on my location") : t("Find my location");
 
   const tourVisible = tour.step !== "done" && authReady && !accountDataLoading &&
-    !syncOpen && !routePlannerOpen && !simulationRoute && !favoriteDraft &&
+    !leaderboardDestination && !syncOpen && !routePlannerOpen && !simulationRoute && !favoriteDraft &&
     !explorationSummary && !activeAchievementCelebration && !coverageInfoOpen &&
     !journeyHistoryOpen && !globalMilestonesOpen && !savedPlacesOpen &&
     !citiesOpen && !achievementsOpen && !feedbackOpen && !keepsake;
   const tourNeedsAccount = !accountUserId;
-  const tourCityAvailable = Boolean(summaryCity && isCityScale && currentCityMilestone && summaryCityProgress);
-  const tourNeedsCity = Boolean(accountUserId && ((!isCityScale && (tour.step === "start" || tour.step === "stats")) || (tour.step === "city" && !tourCityAvailable)));
+  const tourNeedsCity = Boolean(accountUserId && !isCityScale && (tour.step === "start" || tour.step === "stats"));
   const tourTarget = tourNeedsAccount ? "account-open" : tourNeedsCity ? "map-location-control" :
     tour.step === "start" ? "journey-control" : tour.step === "save" ? "save-place-control" :
       tour.step === "stats" ? "journey-expand" : tour.step === "navigation" ? "route-planner-open" :
-        tour.step === "city" ? "map-city-milestones" : "account-open";
+        tour.step === "city" ? "map-leaderboard-open" : "account-open";
 
   return (
     <main
@@ -5507,6 +5432,7 @@ export default function App() {
           : undefined
       }
       aria-busy={accountDataLoading}
+      inert={leaderboardDestination !== null}
     >
       <AccountLoadingScreen visible={accountDataLoading} />
       <AnimatePresence>
@@ -5518,7 +5444,7 @@ export default function App() {
           title={tourNeedsAccount ? "First, make this map yours" : tourNeedsCity ? "Find your starting point" :
             tour.step === "start" ? "Start here" : tour.step === "save" ? "Keep a place you love" :
               tour.step === "stats" ? "There is more in your journey drawer" : tour.step === "navigation" ? "Plan a journey" :
-                tour.step === "city" ? "Three stars for each city" : "Your discoveries live here"}
+                tour.step === "city" ? "Leaderboard" : "Your discoveries live here"}
           description={tourNeedsAccount ? "Tap the profile button to sign in or create an account. Then we will show you the map controls." :
             tourNeedsCity ? journeyStopMessage ? "{{message}} You can retry Locate or select Next to continue the guide." : passiveLocationStatus === "requesting" ? "Finding your location" : "Zoom into a city to see your journey controls, or tap Locate to find your location." :
               tour.step === "start" ? tracking === "tracking" ? "Your journey is recording. Tap Stop when you finish to save it and see your recap. You can keep recording while you explore the next tips." : "Tap Play when you are ready to explore. Allow location when asked. Tap the same button to stop and save your journey. You can also continue this tour without recording." :
@@ -5526,7 +5452,7 @@ export default function App() {
                   "This bookmark saves a place, not your journey. Tap it, choose a spot on the map, and add the details. Try it now or go to the next tip." :
                   tour.step === "stats" ? "Tap the highlighted handle or drag the journey drawer up to see your activity, journey history, and city progress." :
                     tour.step === "navigation" ? "Tap the route button to choose a destination and find a route on foot or by bike. Add extra time if you want to explore more new ground." :
-                      tour.step === "city" ? "Tap the stars to see your city milestones and progress towards the next star. Only newly discovered ground counts towards city stars." :
+                      tour.step === "city" ? "Open the leaderboard to compare new ground by city. Once you share a city, your rank can appear here as you explore." :
                         "Tap the profile button to find saved places, journeys, achievements, and settings. You can restart this tour there anytime."}
           onNext={tourNeedsAccount ? null : () => {
             if (tour.step === "stats" && citiesExpanded) settleJourneySheet(false);
@@ -5800,35 +5726,8 @@ export default function App() {
           <span>{t("Hecate")}</span>
         </button>
         <div className="topbar-account">
-          {accountUserId && summaryCity && isCityScale && currentCityMilestone && summaryCityProgress && (
-            <button
-              className="map-milestone"
-              data-testid="map-city-milestones"
-              type="button"
-              onClick={openJourneyAtCityMilestones}
-              aria-label={
-                currentCityMilestone.next
-                  ? t("{{value0}} of 3 city stars earned in {{value1}}. {{value2}} until the next star. Open city progress.", { value0: currentCityMilestoneLevel, value1: summaryCity.name, value2: formatRemainingDistance(currentCityMilestoneRemaining) })
-                  : t("All 3 city stars earned in {{value0}}. Open city progress.", { value0: summaryCity.name })
-              }
-              title={
-                currentCityMilestone.next
-                  ? t("Next city star at {{value0}}", { value0: formatDistance(currentCityMilestone.next.thresholdKm) })
-                  : t("All 3 city stars earned")
-              }
-            >
-              <CityLevelStars level={currentCityMilestoneLevel} />
-              <span className="map-milestone__track" aria-hidden="true">
-                <span
-                  style={{ width: `${currentCityMilestone.progress * 100}%` }}
-                />
-              </span>
-              <small>
-                {currentCityMilestone.next
-                  ? t("{{value0}} left", { value0: formatRemainingDistance(currentCityMilestoneRemaining) })
-                  : t("Complete")}
-              </small>
-            </button>
+          {isSyncConfigured && authReady && (
+            <MapLeaderboardButton key={accountUserId ?? "guest"} userId={accountUserId} cityId={summaryCity?.id ?? null} onOpen={openLeaderboard} />
           )}
           <button
             className="avatar-button"
@@ -6342,6 +6241,7 @@ export default function App() {
           onReturnHighlightEnd={() => setProfileReturnHighlight(null)}
           initialAuthIntent={syncInitialIntent}
           onClose={closeProfileDialog}
+          onLeaderboardOpen={() => openLeaderboard({ view: "board", cityName: null })}
           onFeedbackOpen={() => setFeedbackOpen(true)}
           onTourOpen={() => {
             setSyncOpen(false);
@@ -6562,6 +6462,18 @@ export default function App() {
             setAchievementCelebrations((current) => current.slice(1));
           }}
         />
+      )}
+      {leaderboardDestination && createPortal(
+        <div className="native-leaderboard" role="dialog" aria-modal="true" aria-label={t("Leaderboard")}>
+          <Suspense fallback={
+            <button type="button" className="native-leaderboard__loading" data-swipe-back onClick={closeLeaderboard}>
+              {t("Back")}
+            </button>
+          }>
+            <NativeLeaderboard nativePresentation={{ destination: leaderboardDestination, onClose: closeLeaderboard }} />
+          </Suspense>
+        </div>,
+        document.body,
       )}
     </main>
   );

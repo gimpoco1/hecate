@@ -1,7 +1,8 @@
 import { t } from "./i18n";
+import { errorDiagnostic } from "./diagnostics";
 import { Capacitor } from "@capacitor/core";
 import { persistentStorage } from "./persistentStorage";
-import { loadStoredWalkPoints, loadStoredCells, loadStoredCities } from "./discoveryStorage";
+import { loadStoredWalkPoints, loadStoredCells, loadStoredCities, parseStoredCity } from "./discoveryStorage";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { discoveryCellsFromPoints, mergeDiscoveryCells } from "./geo";
 import type { CityBoundary } from "./city";
@@ -125,15 +126,119 @@ export async function saveCompletedWalk(walk: PendingWalk, expectedUserId: strin
   if (error) throw error;
 }
 
-export async function loadSyncedDiscovery(expectedUserId: string): Promise<SyncedDiscovery> {
+async function discoverySessionForUser(expectedUserId: string): Promise<{ client: SupabaseClient; accessToken: string }> {
   if (!supabase) throw new Error("Cannot load discovery history: Supabase is not configured.");
   const { data: { session }, error } = await supabase.auth.getSession();
   if (error) throw error;
   if (session?.user.id !== expectedUserId)
     throw new Error("Cannot load discovery history: the signed-in session does not match the requested account.");
+  return { client: supabase, accessToken: session.access_token };
+}
+
+export async function hasWalksSyncedSince(expectedUserId: string, publishedAt: string, signal: AbortSignal): Promise<boolean> {
+  signal.throwIfAborted();
+  const { client } = await discoverySessionForUser(expectedUserId);
+  signal.throwIfAborted();
+  const { data, error } = await client.from("walks")
+    .select("id")
+    .eq("user_id", expectedUserId)
+    .gt("created_at", publishedAt)
+    .limit(1)
+    .abortSignal(signal)
+    .maybeSingle();
+  if (error) throw error;
+  return data !== null;
+}
+
+export type DiscoveredCityOption = {
+  cityId: string;
+  cityName: string;
+  discoveredKm: number | null;
+  distanceRevision: string | null;
+  distanceCalculatedRevision: string | null;
+  distanceCalculationVersion: number | null;
+};
+
+export async function loadCityDistanceInputs(expectedUserId: string, cityIds: string[], signal: AbortSignal): Promise<{ points: Coordinate[]; cities: CityBoundary[] }> {
+  signal.throwIfAborted();
+  if (!supabaseUrl || !supabaseKey) throw new Error(t("Hecate account sync is not configured"));
+  const { accessToken } = await discoverySessionForUser(expectedUserId);
+  const client = createClient(supabaseUrl, supabaseKey, { accessToken: () => Promise.resolve(accessToken) });
+  const [points, cities] = await Promise.all([loadStoredWalkPoints(client, signal), loadSelectedCityBoundaries(expectedUserId, cityIds, signal)]);
+  signal.throwIfAborted();
+  return { points, cities };
+}
+
+/** Read the account's city index without downloading its boundaries or journeys. */
+export async function loadDiscoveredCityOptions(expectedUserId: string, signal: AbortSignal): Promise<DiscoveredCityOption[]> {
+  signal.throwIfAborted();
+  const { client } = await discoverySessionForUser(expectedUserId);
+  const pageSize = 500;
+  const cities: DiscoveredCityOption[] = [];
+  let cursor: string | null = null;
+  for (;;) {
+    signal.throwIfAborted();
+    const request = client.from("discovered_cities")
+      .select("city_id,name,discovered_km,distance_revision,distance_calculated_revision,distance_calculation_version")
+      .eq("user_id", expectedUserId)
+      .order("city_id")
+      .limit(pageSize);
+    if (cursor !== null) request.gt("city_id", cursor);
+    let response = await request.abortSignal(signal);
+    if (response.error) {
+      signal.throwIfAborted();
+      console.warn("Retrying the discovered city list", { error: errorDiagnostic(response.error) });
+      response = await request;
+    }
+    const { data, error } = response;
+    if (error) throw error;
+    if (!Array.isArray(data)) throw new TypeError(t("The discovered-city page response must be an array."));
+    for (const row of data) {
+      if (typeof row?.city_id !== "string" || !row.city_id || typeof row.name !== "string" || !row.name.trim() ||
+          (row.discovered_km !== null && (typeof row.discovered_km !== "number" || !Number.isFinite(row.discovered_km) || row.discovered_km < 0)) ||
+          (row.distance_revision !== null && typeof row.distance_revision !== "string") ||
+          (row.distance_calculated_revision !== null && typeof row.distance_calculated_revision !== "string") ||
+          (row.distance_calculation_version !== null &&
+            (!Number.isInteger(row.distance_calculation_version) || row.distance_calculation_version < 1))) {
+        throw new TypeError(t("Discovery history contains an invalid city."));
+      }
+      cities.push({
+        cityId: row.city_id,
+        cityName: row.name,
+        discoveredKm: row.discovered_km,
+        distanceRevision: row.distance_revision,
+        distanceCalculatedRevision: row.distance_calculated_revision,
+        distanceCalculationVersion: row.distance_calculation_version,
+      });
+    }
+    if (data.length < pageSize) return cities;
+    cursor = cities[cities.length - 1].cityId;
+  }
+}
+
+export async function loadSelectedCityBoundaries(expectedUserId: string, cityIds: string[], signal: AbortSignal | undefined): Promise<CityBoundary[]> {
+  if (!cityIds.length) return [];
+  const { client } = await discoverySessionForUser(expectedUserId);
+  const cities: CityBoundary[] = [];
+  for (let offset = 0; offset < cityIds.length; offset += 20) {
+    signal?.throwIfAborted();
+    const request = client.from("discovered_cities")
+      .select("city_id,name,geometry,first_discovered_at,last_discovered_at")
+      .eq("user_id", expectedUserId)
+      .in("city_id", cityIds.slice(offset, offset + 20));
+    const { data, error } = await (signal ? request.abortSignal(signal) : request);
+    if (error) throw error;
+    if (!Array.isArray(data)) throw new TypeError(t("The discovered-city page response must be an array."));
+    cities.push(...data.map(parseStoredCity));
+  }
+  return cities;
+}
+
+export async function loadSyncedDiscovery(expectedUserId: string): Promise<SyncedDiscovery> {
+  const { client } = await discoverySessionForUser(expectedUserId);
   const [walkPoints, cells] = await Promise.all([
-    loadStoredWalkPoints(supabase),
-    loadStoredCells(supabase),
+    loadStoredWalkPoints(client),
+    loadStoredCells(client),
   ]);
   rememberSyncedCells(expectedUserId, cells);
   return {

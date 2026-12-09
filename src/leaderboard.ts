@@ -1,10 +1,12 @@
 import { t } from "./i18n";
-import { leaderboardSnapshotFromDiscovery, type LeaderboardCity, type LeaderboardSnapshot } from "./leaderboardSnapshot";
+import { LEADERBOARD_CALCULATION_VERSION, type LeaderboardCity } from "./leaderboardSnapshot";
 export { leaderboardSnapshotFromDiscovery, leaderboardSnapshotForCities, refreshedPublishedSnapshot, LEADERBOARD_CALCULATION_VERSION, type LeaderboardCity, type LeaderboardSnapshot } from "./leaderboardSnapshot";
 import { FunctionsHttpError, type User } from "@supabase/supabase-js";
 import { isPersonalAchievementId, type PersonalAchievementId } from "./achievements";
-import { canonicalCityForStoredBoundary, type CityBoundary } from "./city";
-import { loadDiscoveredCities, loadSyncedDiscovery, supabase } from "./storage";
+import { canonicalCityForStoredBoundary } from "./city";
+import { loadSelectedCityBoundaries, supabase } from "./storage";
+
+export const LEADERBOARD_SNAPSHOT_CHANGED = "hecate:leaderboard-snapshot-changed";
 
 export type LeaderboardEntry = {
   entryId: string
@@ -173,32 +175,18 @@ export async function loadMyLeaderboardProfile(): Promise<LeaderboardProfile | n
   if (!supabase) return null;
   const { data, error } = await supabase.rpc("get_my_leaderboard_profile");
   if (error) throw error;
-  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
-  const profile = data as Record<string, unknown>;
-  if (typeof profile.display_name !== "string") return null;
-  return {
-    entryId: typeof profile.entry_id === "string" ? profile.entry_id : null,
-    displayName: profile.display_name,
-    displayNameChanges: Number(profile.display_name_changes ?? 0),
-  };
-}
-
-export async function buildLeaderboardSnapshot(userId: string): Promise<LeaderboardSnapshot> {
-  const [{ points, cells }, cities] = await Promise.all([
-    loadSyncedDiscovery(userId),
-    loadDiscoveredCities(userId),
-  ]);
-  const canonicalCities = new Map<string, CityBoundary>();
-  for (const storedCity of cities) {
-    const city = await canonicalCityForStoredBoundary(storedCity);
-    const existing = canonicalCities.get(city.id);
-    canonicalCities.set(city.id, existing ? {
-      ...city,
-      firstDiscoveredAt: Math.min(existing.firstDiscoveredAt ?? Infinity, city.firstDiscoveredAt ?? Infinity),
-      lastDiscoveredAt: Math.max(existing.lastDiscoveredAt ?? 0, city.lastDiscoveredAt ?? 0),
-    } : city);
+  if (data === null) return null;
+  if (!responseObject(data) || typeof data.display_name !== "string" ||
+      (data.entry_id !== null && typeof data.entry_id !== "string") ||
+      typeof data.display_name_changes !== "number" ||
+      !Number.isInteger(data.display_name_changes) || data.display_name_changes < 0) {
+    throw new TypeError(t("The explorer profile response is invalid."));
   }
-  return leaderboardSnapshotFromDiscovery(points, cells, [...canonicalCities.values()], Intl.DateTimeFormat().resolvedOptions().timeZone);
+  return {
+    entryId: data.entry_id,
+    displayName: data.display_name,
+    displayNameChanges: data.display_name_changes,
+  };
 }
 
 export async function refreshPublishedLeaderboardSnapshot(userId: string) {
@@ -212,8 +200,14 @@ export async function refreshPublishedLeaderboardSnapshot(userId: string) {
   return true;
 }
 
-export async function publishLeaderboardSnapshot(displayName: string, snapshot: LeaderboardSnapshot, expectedUserId: string): Promise<void> {
-  await publishLeaderboardCities(displayName, snapshot.cities.map(city => city.cityId), Intl.DateTimeFormat().resolvedOptions().timeZone, expectedUserId);
+export async function publishLeaderboardSnapshot(displayName: string, cityIds: string[], expectedUserId: string): Promise<void> {
+  // The publishing service resolves old municipality boundaries to their metro regions.
+  const municipalityIds = cityIds.filter(id => !id.startsWith("region:"));
+  const boundaries = await loadSelectedCityBoundaries(expectedUserId, municipalityIds, undefined);
+  const canonicalCities = await Promise.all(boundaries.map(canonicalCityForStoredBoundary));
+  const canonicalIds = new Map(boundaries.map((city, index) => [city.id, canonicalCities[index].id]));
+  const selection = [...new Set(cityIds.map(id => canonicalIds.get(id) ?? id))];
+  await publishLeaderboardCities(displayName, selection, Intl.DateTimeFormat().resolvedOptions().timeZone, expectedUserId);
 }
 
 async function publishLeaderboardCities(displayName: string, cityIds: string[], timeZone: string, expectedUserId: string): Promise<void> {
@@ -232,12 +226,14 @@ async function publishLeaderboardCities(displayName: string, cityIds: string[], 
     }
   }
   if (error) throw error;
+  window.dispatchEvent(new Event(LEADERBOARD_SNAPSHOT_CHANGED));
 }
 
 export async function unpublishLeaderboardSnapshot() {
   if (!supabase) return;
   const { error } = await supabase.rpc("unpublish_leaderboard_snapshot");
   if (error) throw error;
+  window.dispatchEvent(new Event(LEADERBOARD_SNAPSHOT_CHANGED));
 }
 
 export type LeaderboardCitySummary = CityLeaderboardGroup & { explorerCount: number };
@@ -249,6 +245,89 @@ function responseObject(value: unknown): value is Record<string, unknown> {
 function responseNumber(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) throw new TypeError(t("The leaderboard returned an invalid number."));
   return value;
+}
+
+export type LeaderboardCityRank = { cityName: string; rank: number };
+const MINIMUM_CITY_RANK_DISTANCE_KM = 0.0005;
+
+export async function hasPublishedLeaderboardCities(entryId: string, signal: AbortSignal): Promise<boolean> {
+  if (!supabase) throw new Error(t("Hecate account sync is not configured"));
+  const { data: city, error } = await supabase.from("leaderboard_city_stats")
+    .select("entry_id,leaderboard_entries!inner()")
+    .eq("entry_id", entryId)
+    .eq("leaderboard_entries.calculation_version", LEADERBOARD_CALCULATION_VERSION)
+    .gte("discovered_km", MINIMUM_CITY_RANK_DISTANCE_KM)
+    .limit(1)
+    .abortSignal(signal)
+    .maybeSingle();
+  if (error) throw error;
+  if (city === null) return false;
+  if (city.entry_id !== entryId) throw new TypeError(t("The leaderboard returned an invalid explorer."));
+  return true;
+}
+
+function parseLeaderboardCityName(name: string | null): string {
+  if (typeof name !== "string" || !name.trim()) {
+    throw new TypeError(t("The leaderboard returned an invalid city summary."));
+  }
+  return name;
+}
+
+export async function loadLeaderboardCityName(cityId: string, signal: AbortSignal): Promise<string | null> {
+  if (!supabase) throw new Error(t("Hecate account sync is not configured"));
+
+  // The public city board uses the minimum name across eligible entries.
+  const { data: city, error } = await supabase.from("leaderboard_city_stats")
+    .select("city_name,leaderboard_entries!inner()")
+    .eq("city_id", cityId)
+    .eq("leaderboard_entries.calculation_version", LEADERBOARD_CALCULATION_VERSION)
+    .gte("discovered_km", MINIMUM_CITY_RANK_DISTANCE_KM)
+    .order("city_name", { ascending: true })
+    .limit(1)
+    .abortSignal(signal)
+    .maybeSingle();
+  if (error) throw error;
+  return city === null ? null : parseLeaderboardCityName(city.city_name);
+}
+
+export async function loadLeaderboardCityRank(entryId: string, cityId: string, signal: AbortSignal): Promise<LeaderboardCityRank | null> {
+  if (!supabase) throw new Error(t("Hecate account sync is not configured"));
+
+  // Match the eligibility and tie-break order used by get_leaderboard_city_explorers.
+  const { data: city, error: cityError } = await supabase.from("leaderboard_city_stats")
+    .select("city_name,leaderboard_entries!inner()")
+    .eq("entry_id", entryId)
+    .eq("city_id", cityId)
+    .eq("leaderboard_entries.calculation_version", LEADERBOARD_CALCULATION_VERSION)
+    .gte("discovered_km", MINIMUM_CITY_RANK_DISTANCE_KM)
+    .abortSignal(signal)
+    .maybeSingle();
+  if (cityError) throw cityError;
+  if (city === null) return null;
+  const cityName = parseLeaderboardCityName(city.city_name);
+
+  // The API rounds serialized distances. Keep ordering on the server at full precision.
+  const pageSize = 500;
+  for (let offset = 0; ; ) {
+    const { data: entries, error } = await supabase.from("leaderboard_city_stats")
+      .select("entry_id,leaderboard_entries!inner()")
+      .eq("city_id", cityId)
+      .eq("leaderboard_entries.calculation_version", LEADERBOARD_CALCULATION_VERSION)
+      .gte("discovered_km", MINIMUM_CITY_RANK_DISTANCE_KM)
+      .order("discovered_km", { ascending: false })
+      .order("discovered_percentage", { ascending: false })
+      .order("entry_id", { ascending: true })
+      .range(offset, offset + pageSize - 1)
+      .abortSignal(signal);
+    if (error) throw error;
+    if (!Array.isArray(entries) || entries.some(entry => !responseObject(entry) || typeof entry.entry_id !== "string")) {
+      throw new TypeError(t("The leaderboard returned an invalid explorer."));
+    }
+    if (entries.length === 0) return null;
+    const index = entries.findIndex(entry => entry.entry_id === entryId);
+    if (index >= 0) return { cityName, rank: offset + index + 1 };
+    offset += entries.length;
+  }
 }
 
 function parseExplorer(value: unknown, cityId: string, cityName: string): CityLeaderboardGroup["explorers"][number] {

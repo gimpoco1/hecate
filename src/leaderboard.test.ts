@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { discoveryCellsFromPoints } from "./geo";
+import { leaderboardSnapshotForPublication } from "./leaderboardSnapshot";
+import barcelonaGeometry from "./regions/barcelona-metropolitan.json";
+import type { CityBoundary } from "./city";
 import { cityLeaderboardGroups, cityTreemapLayout, displayNameForUser, leaderboardSnapshotForCities, leaderboardSnapshotFromDiscovery, mapLeaderboardRows, rankedEntries, refreshedPublishedSnapshot } from "./leaderboard";
 import type { Coordinate } from "./types";
 
@@ -98,6 +101,32 @@ describe("leaderboard ranking", () => {
     const smallerArea = layout[1].width * layout[1].height;
     expect(largestArea).toBeGreaterThan(smallerArea);
     expect(largestArea).toBeLessThan(7_000);
+  });
+
+  it("matches the full-history snapshot when publishing only selected cities", () => {
+    const points: Coordinate[] = Array.from({ length: 4_000 }, (_, index) => {
+      const walk = Math.floor(index / 200);
+      return {
+        lng: (walk < 15 ? 2.10 : -0.15) + (index % 200) * 0.0002,
+        lat: (walk < 15 ? 41.36 : 51.49) + walk * 0.0004,
+        recordedAt: walk * 86_400_000 + (index % 200) * 10_000,
+        walkId: String(walk),
+      };
+    });
+    const cities: CityBoundary[] = [
+      { id: "barcelona", name: "Barcelona", fetchedAt: 0, geometry: barcelonaGeometry as CityBoundary["geometry"] },
+      {
+        id: "private-city", name: "Greater London", fetchedAt: 0,
+        geometry: { type: "Polygon", coordinates: [[[-0.2, 51.45], [0, 51.45], [0, 51.6], [-0.2, 51.6], [-0.2, 51.45]]] },
+      },
+    ];
+    const cells = discoveryCellsFromPoints(points);
+    const complete = leaderboardSnapshotFromDiscovery(points, cells, cities, "UTC");
+    const shared = leaderboardSnapshotForPublication(points, cells, cities, new Set(["barcelona"]), "UTC");
+
+    expect(complete.cities.find(city => city.cityId === "private-city")?.discoveredKm).toBeGreaterThan(0);
+    expect(complete.achievements.length).toBeGreaterThan(0);
+    expect(shared).toEqual(leaderboardSnapshotForCities(complete, ["barcelona"]));
   });
 
   it("uses route-based kilometres for both the overall and city values", () => {
