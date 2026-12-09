@@ -1,9 +1,12 @@
+import { App as CapacitorApp } from "@capacitor/app";
+import { Capacitor } from "@capacitor/core";
 import { errorDiagnostic } from "../diagnostics";
 import { observeAuthSession } from "../authSession";
 import { formatNumber, t, useAppTranslation, setLanguagePreference } from "../i18n";
 import { LeaderboardLanguageButton, LanguageSettings } from "./LanguageSettings";
 import { AuthEntry } from "./AuthEntry";
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -19,15 +22,13 @@ import {
   leaderboardCitySlugFromHash,
 } from "../routes";
 import { earnedCityMilestones } from "../badges";
+import type { LeaderboardDestination } from "../leaderboardBrowser";
 import { AchievementArtwork } from "./AchievementArtwork";
 import { AchievementCard } from "./AchievementCard";
 import { CityLevelStars } from "./CityLevelStars";
 import { TopographyBackground } from "./TopographyBackground";
 import {
-  buildLeaderboardSnapshot,
   displayNameForUser,
-  leaderboardSnapshotForCities,
-  LEADERBOARD_CALCULATION_VERSION,
   loadLeaderboardCities,
   loadCityExplorers,
   loadLeaderboardEntry,
@@ -37,14 +38,13 @@ import {
   unpublishLeaderboardSnapshot,
   type LeaderboardEntry,
   type LeaderboardProfile,
-  type LeaderboardSnapshot,
 } from "../leaderboard";
+import { needsCityDistanceRefresh, refreshLeaderboardCityDistances } from "../leaderboardCityDistances";
 import {
   isAutomaticUpdatesEnabled,
   setAutomaticUpdatesEnabled,
 } from "../automaticUpdates";
-import { createRequestGuard } from "../requestGuard";
-import { isSyncConfigured, supabase } from "../storage";
+import { hasWalksSyncedSince, isSyncConfigured, loadDiscoveredCityOptions, supabase, type DiscoveredCityOption } from "../storage";
 import { ChevronIcon, HecateMark, UserIcon, XIcon } from "./Icons";
 
 const APP_STORE_URL = "https://apps.apple.com/app/hecate-explore/id6811544963";
@@ -114,6 +114,7 @@ function ExplorerProfilePanel({
       >
         <button
           className="leaderboard-panel__close"
+          data-swipe-back
           type="button"
           onClick={onClose}
           aria-label={t("Close explorer profile")}
@@ -204,7 +205,10 @@ type AccountPanelProps = {
   publishedDisplayName: string | null;
   displayNameChanges: number;
   profileLoaded: boolean;
-  publishedCityIds: string[];
+  profileLoadFailed: boolean;
+  onProfileRetry: () => void;
+  authPending: boolean;
+  publishedEntry: LeaderboardEntry | null;
   onClose: () => void;
   onPublished: () => Promise<void>;
   onPublishSuccess: (message: string) => void;
@@ -217,7 +221,10 @@ function LeaderboardAccountPanel({
   publishedDisplayName,
   displayNameChanges,
   profileLoaded,
-  publishedCityIds,
+  profileLoadFailed,
+  onProfileRetry,
+  authPending,
+  publishedEntry,
   onClose,
   onPublished,
   onPublishSuccess,
@@ -226,9 +233,14 @@ function LeaderboardAccountPanel({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
-  const [snapshot, setSnapshot] = useState<LeaderboardSnapshot | null>(null);
-  const [selectedCityIds, setSelectedCityIds] = useState<string[]>([]);
-  const [loadingSnapshot, setLoadingSnapshot] = useState(false);
+  const [cityList, setCityList] = useState<{ userId: string; options: DiscoveredCityOption[] } | null>(null);
+  const [cityStatus, setCityStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [cityAttempt, setCityAttempt] = useState(0);
+  const [distanceStatus, setDistanceStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [distanceAttempt, setDistanceAttempt] = useState(0);
+  const [walkCheck, setWalkCheck] = useState<{ publishedAt: string; status: "new" | "unchanged" | "error" } | null>(null);
+  const [walkCheckAttempt, setWalkCheckAttempt] = useState(0);
+  const [editedCityIds, setEditedCityIds] = useState<string[] | null>(null);
   const [pending, setPending] = useState(false);
   const [unpublishing, setUnpublishing] = useState(false);
   const [autoUpdatesEnabled, setAutoUpdatesEnabled] = useState(
@@ -237,15 +249,20 @@ function LeaderboardAccountPanel({
   const [message, setMessage] = useState("");
   const [error, setError] = useState(false);
   const displayNameDirty = useRef(false);
-  const citySelectionDirty = useRef(false);
-  const snapshotRequestGuard = useRef(createRequestGuard());
+  const accountSettingsRef = useRef<HTMLDetailsElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const userId = user?.id ?? null;
+  const cityOptions = cityList?.userId === userId ? cityList.options : null;
+  const publishedAt = publishedEntry?.updatedAt;
 
   useEffect(() => {
     if (!open) {
-      snapshotRequestGuard.current.invalidate();
-      setLoadingSnapshot(false);
+      setCityList(null);
+      setWalkCheck(null);
+      setCityStatus("loading");
+      setDistanceStatus("loading");
       displayNameDirty.current = false;
-      citySelectionDirty.current = false;
+      setEditedCityIds(null);
       return;
     }
     if (!user) {
@@ -259,49 +276,73 @@ function LeaderboardAccountPanel({
   }, [open, publishedDisplayName, user]);
 
   useEffect(() => {
-    if (!open || !user) return;
-    const refreshSnapshot = () => {
-      setLoadingSnapshot(
-        snapshot?.calculationVersion !== LEADERBOARD_CALCULATION_VERSION,
-      );
-      setMessage("");
-      const isCurrentRequest = snapshotRequestGuard.current.begin();
-      void buildLeaderboardSnapshot(user.id)
-        .then((nextSnapshot) => {
-          if (isCurrentRequest()) setSnapshot(nextSnapshot);
-        })
-        .catch(() => {
-          if (!isCurrentRequest()) return;
-          setError(true);
-          setMessage(
-            t("Your private discovery data could not be loaded. Try again in a moment."),
-          );
-        })
-        .finally(() => {
-          if (isCurrentRequest()) setLoadingSnapshot(false);
-        });
-    };
-
-    if (snapshot?.calculationVersion !== LEADERBOARD_CALCULATION_VERSION) {
-      refreshSnapshot();
-    }
-
-    return () => snapshotRequestGuard.current.invalidate();
-  }, [open, snapshot?.calculationVersion, user]);
+    if (!open || !userId) return;
+    const controller = new AbortController();
+    void loadDiscoveredCityOptions(userId, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      setCityList({ userId, options: result });
+      setCityStatus("ready");
+      setDistanceStatus(result.some(needsCityDistanceRefresh) ? "loading" : "ready");
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      console.error("Could not load cities for leaderboard sharing", { error: errorDiagnostic(error) });
+      setCityStatus("error");
+    });
+    return () => controller.abort();
+  }, [open, cityAttempt, userId]);
 
   useEffect(() => {
-    if (!open || !snapshot || citySelectionDirty.current) return;
-    const availableCityIds = snapshot.cities
-      .filter((city) => Math.round(city.discoveredKm * 1_000) > 0)
-      .map((city) => city.cityId);
-    const previouslyPublished = new Set(publishedCityIds);
-    const nextSelection = entryId
-      ? availableCityIds.filter((cityId) => previouslyPublished.has(cityId))
-      : availableCityIds;
-    setSelectedCityIds(nextSelection);
-  }, [entryId, open, publishedCityIds, snapshot]);
+    if (!open || !userId || !cityOptions?.some(needsCityDistanceRefresh)) return;
+    const controller = new AbortController();
+    void refreshLeaderboardCityDistances(userId, cityOptions, controller.signal).then(options => {
+      if (controller.signal.aborted) return;
+      setCityList({ userId, options });
+      setDistanceStatus("ready");
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      console.error("Could not load private city distances", { error: errorDiagnostic(error) });
+      setDistanceStatus("error");
+    });
+    return () => controller.abort();
+  }, [open, userId, cityOptions, distanceAttempt]);
+
+  useEffect(() => {
+    if (!open || !userId || !publishedAt) return;
+    const controller = new AbortController();
+    void hasWalksSyncedSince(userId, publishedAt, controller.signal).then(hasNewWalks => {
+      if (!controller.signal.aborted) {
+        setWalkCheck({ publishedAt, status: hasNewWalks ? "new" : "unchanged" });
+      }
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      console.error("Could not check for newly synced leaderboard journeys", { error: errorDiagnostic(error) });
+      setWalkCheck({ publishedAt, status: "error" });
+    });
+    return () => controller.abort();
+  }, [open, userId, publishedAt, walkCheckAttempt]);
 
   if (!open) return null;
+  const publishedCities = new Map((publishedEntry?.cities ?? []).map(city => [city.cityId, city]));
+  const cities = [...new Map([...publishedCities.values(), ...(cityOptions ?? [])].map(city => [city.cityId, city])).values()]
+    .sort((a, b) => a.cityName.localeCompare(b.cityName));
+  const selection = new Set(editedCityIds ?? (entryId ? [...publishedCities.keys()] : cities.map(city => city.cityId)));
+  const selectedCityIds = cities.filter(city => selection.has(city.cityId)).map(city => city.cityId);
+  const cityDistances = new Map((cityOptions ?? []).map(city => [city.cityId, city.discoveredKm]));
+  const missingDistances = cities.some(city => cityDistances.get(city.cityId) == null && !publishedCities.has(city.cityId));
+  const savedName = publishedDisplayName ?? publishedEntry?.displayName;
+  const nameChanged = displayNameDirty.current && displayName.trim() !== savedName?.trim();
+  const selectionChanged = editedCityIds !== null && (
+    selectedCityIds.length !== publishedCities.size ||
+    selectedCityIds.some(cityId => !publishedCities.has(cityId))
+  );
+  const distancesChanged = (cityOptions ?? []).some(city => {
+    const published = publishedCities.get(city.cityId);
+    return published && city.discoveredKm !== null && !needsCityDistanceRefresh(city) &&
+      Math.round(city.discoveredKm * 1000) !== Math.round(published.discoveredKm * 1000);
+  });
+  const walkStatus = walkCheck?.publishedAt === publishedAt ? walkCheck?.status : undefined;
+  const canPublish = !pending && cityStatus === "ready" && profileLoaded && selectedCityIds.length > 0 &&
+    (!entryId || nameChanged || selectionChanged || distancesChanged || walkStatus === "new");
 
   const signIn = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -340,6 +381,8 @@ function LeaderboardAccountPanel({
 
   const publish = async () => {
     if (!user || displayName.trim().length < 2) {
+      if (accountSettingsRef.current) accountSettingsRef.current.open = true;
+      nameInputRef.current?.focus();
       setError(true);
       setMessage(t("Choose a public name with at least 2 characters."));
       return;
@@ -349,26 +392,19 @@ function LeaderboardAccountPanel({
       setMessage(t("Choose at least one city to share."));
       return;
     }
+    if (selectedCityIds.length > 500) {
+      setError(true);
+      setMessage(t("Choose up to 500 cities to share."));
+      return;
+    }
     setPending(true);
     setMessage("");
     try {
-      // Never trust a preview left in memory across a code update or a newly
-      // synced walk. Rebuild the canonical snapshot at the moment of consent.
-      const currentSnapshot = await buildLeaderboardSnapshot(user.id);
-      setSnapshot(currentSnapshot);
-      const selectedCities = currentSnapshot.cities.filter((city) =>
-        selectedCityIds.includes(city.cityId),
-      );
-      if (!selectedCities.length) {
-        throw new Error(t("Choose at least one city to share."));
-      }
-      await publishLeaderboardSnapshot(displayName, {
-        ...leaderboardSnapshotForCities(currentSnapshot, selectedCityIds),
-        achievements: currentSnapshot.achievements,
-      }, user.id);
+      // The publishing function validates the selection and calculates the current public scores.
+      await publishLeaderboardSnapshot(displayName, selectedCityIds, user.id);
       await onPublished();
       displayNameDirty.current = false;
-      citySelectionDirty.current = false;
+      setEditedCityIds(null);
       setError(false);
       onPublishSuccess(
         entryId
@@ -380,6 +416,10 @@ function LeaderboardAccountPanel({
         caught && typeof caught === "object" && "message" in caught
           ? String(caught.message)
           : "";
+      if (detail.includes("already taken")) {
+        if (accountSettingsRef.current) accountSettingsRef.current.open = true;
+        nameInputRef.current?.focus();
+      }
       setError(true);
       setMessage(
         detail.includes("already taken")
@@ -415,6 +455,43 @@ function LeaderboardAccountPanel({
     }
   };
 
+  const publicNameField = (
+    <label
+      className="leaderboard-name-field"
+      htmlFor="leaderboard-name"
+    >
+      {t("Public name")} <input
+        id="leaderboard-name"
+        ref={nameInputRef}
+        value={displayName}
+        onChange={(event) => {
+          displayNameDirty.current = true;
+          setDisplayName(event.target.value.slice(0, 30));
+        }}
+        minLength={2}
+        maxLength={30}
+        disabled={!profileLoaded || displayNameChanges >= 1}
+      />
+      <small className="leaderboard-name-help">
+        {!profileLoaded
+          ? t("Loading your public profile…")
+          : displayNameChanges >= 1
+            ? t("Your public name is locked. Contact support to request a change.")
+            : publishedDisplayName
+              ? t("You can change your public name one more time.")
+              : t("Choose carefully. You can change this name once later.")}
+      </small>
+    </label>
+  );
+  const statusMessage = message && (
+    <div
+      className={`leaderboard-message ${error ? "leaderboard-message--error" : ""}`}
+      role={error ? "alert" : "status"}
+    >
+      {message}
+    </div>
+  );
+
   return (
     <div className="leaderboard-panel-backdrop" onClick={onClose}>
       <aside
@@ -424,295 +501,246 @@ function LeaderboardAccountPanel({
         aria-labelledby="leaderboard-panel-title"
         onClick={(event) => event.stopPropagation()}
       >
-        <button
-          className="leaderboard-panel__close"
-          type="button"
-          onClick={onClose}
-          aria-label={t("Close")}
-        >
-          <XIcon />
-        </button>
-        <div className="eyebrow">{t("Your public snapshot")}</div>
-        <h2 id="leaderboard-panel-title">{t("Choose what you share.")}</h2>
-        <p>{t("Hecate only publishes totals for the cities you select below. Your routes, locations, and discovery map always stay private.")}</p>
-        {!isSyncConfigured ? (
-          <div className="leaderboard-message leaderboard-message--error">{t("Account sync is not configured for this build.")}</div>
-        ) : !user ? (
-          <div className="auth-panel">
-            <AuthEntry disabled={pending} onPendingChange={setPending}>
-              <form className="leaderboard-signin" onSubmit={signIn}>
-                <fieldset className="auth-form-fields" disabled={pending}>
-                  <label htmlFor="leaderboard-email">{t("Email")}</label>
-                  <input
-                    id="leaderboard-email"
-                    type="email"
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    autoComplete="email"
-                    required
-                    placeholder={t("you@example.com")}
-                  />
-                  <label htmlFor="leaderboard-password">{t("Password")}</label>
-                  <input
-                    id="leaderboard-password"
-                    type="password"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    autoComplete="current-password"
-                    required
-                    placeholder={t("Your password")}
-                  />
-                  <button
-                    className="leaderboard-primary-button"
-                    type="submit"
-                    disabled={pending}
-                  >
-                    {pending ? t("Signing in…") : t("Sign in")}
-                  </button>
-                  <button
-                    className="leaderboard-link-button"
-                    type="button"
-                    onClick={() => void sendLink()}
-                    disabled={pending}
-                  >{t("Email me a sign-in link")}</button>
-                </fieldset>
-              </form>
-            </AuthEntry>
-          </div>
-        ) : (
-          <>
-            <div className="leaderboard-account-line">
-              <ExplorerAvatar name={displayName || user.email || t("Explorer")} />
-              <span>
-                <strong>{user.email}</strong>
-                <small>{t("Private Hecate account")}</small>
-              </span>
-            </div>
-            <label
-              className="leaderboard-name-field"
-              htmlFor="leaderboard-name"
-            >
-              {t("Public name")} <input
-                id="leaderboard-name"
-                value={displayName}
-                onChange={(event) => {
-                  displayNameDirty.current = true;
-                  setDisplayName(event.target.value.slice(0, 30));
-                }}
-                minLength={2}
-                maxLength={30}
-                disabled={!profileLoaded || displayNameChanges >= 1}
-              />
-              <small className="leaderboard-name-help">
-                {!profileLoaded
-                  ? t("Loading your public profile…")
-                  : displayNameChanges >= 1
-                    ? t("Your public name is locked. Contact support to request a change.")
-                    : publishedDisplayName
-                      ? t("You can change your public name one more time.")
-                      : t("Choose carefully. You can change this name once later.")}
-              </small>
-            </label>
-            <fieldset className="leaderboard-city-sharing">
-              <legend>{t("Cities to share")}</legend>
-              <div className="leaderboard-city-sharing__actions">
-                <span>{t("Only checked cities appear publicly.")}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    citySelectionDirty.current = true;
-                    setSelectedCityIds(
-                      snapshot?.cities
-                        .filter(
-                          (city) => Math.round(city.discoveredKm * 1_000) > 0,
-                        )
-                        .map((city) => city.cityId) ?? [],
-                    );
-                  }}
-                >{t("Select all")}</button>
+        <header className="leaderboard-panel__header">
+          <h2 id="leaderboard-panel-title">{t("Leaderboard sharing")}</h2>
+          <button
+            className="leaderboard-panel__close"
+            data-swipe-back
+            type="button"
+            onClick={onClose}
+            aria-label={t("Close")}
+          >
+            <XIcon />
+          </button>
+        </header>
+        <div className="leaderboard-panel__body" data-testid="leaderboard-panel-scroll">
+          <div className="leaderboard-panel__intro">
+            <p className="leaderboard-panel__privacy">{t("Selected city totals are public. Your routes and discovery map stay private.")}</p>
+            <details className="leaderboard-panel__guide">
+              <summary data-testid="leaderboard-sharing-guide">
+                {t("How it works")} <ChevronIcon size={14} />
+              </summary>
+              <div>
+                <p>{t("Your city rank is based on how far you’ve traveled while revealing new ground.")}</p>
+                <p>{t("Choose your public name and select the cities you want to share.")}</p>
+                <p>{t("Review what will be public, then choose “{{publish}}”.", { publish: entryId ? t("Update my ranking") : t("Publish my ranking") })}</p>
+                <p>{t("All earned achievements appear automatically.")}</p>
               </div>
-              <div className="leaderboard-city-sharing__list">
-                {snapshot?.cities
-                  .filter((city) => Math.round(city.discoveredKm * 1_000) > 0)
-                  .map((city) => {
-                    const milestones = earnedCityMilestones(
-                      city.cityId,
-                      city.cityName,
-                      city.discoveredKm,
-                    );
-                    const latestMilestone = milestones.at(-1);
+            </details>
+          </div>
+          {!isSyncConfigured ? (
+            <div className="leaderboard-message leaderboard-message--error">{t("Account sync is not configured for this build.")}</div>
+          ) : authPending ? (
+            <p className="leaderboard-message" role="status">{t("Loading your public profile…")}</p>
+          ) : !user ? (
+            <div className="auth-panel">
+              <AuthEntry disabled={pending} onPendingChange={setPending}>
+                <form className="leaderboard-signin" onSubmit={signIn}>
+                  <fieldset className="auth-form-fields" disabled={pending}>
+                    <label htmlFor="leaderboard-email">{t("Email")}</label>
+                    <input
+                      id="leaderboard-email"
+                      type="email"
+                      value={email}
+                      onChange={(event) => setEmail(event.target.value)}
+                      autoComplete="email"
+                      required
+                      placeholder={t("you@example.com")}
+                    />
+                    <label htmlFor="leaderboard-password">{t("Password")}</label>
+                    <input
+                      id="leaderboard-password"
+                      type="password"
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      autoComplete="current-password"
+                      required
+                      placeholder={t("Your password")}
+                    />
+                    <button
+                      className="leaderboard-primary-button"
+                      type="submit"
+                      disabled={pending}
+                    >
+                      {pending ? t("Signing in…") : t("Sign in")}
+                    </button>
+                    <button
+                      className="leaderboard-link-button"
+                      type="button"
+                      onClick={() => void sendLink()}
+                      disabled={pending}
+                    >{t("Email me a sign-in link")}</button>
+                  </fieldset>
+                </form>
+              </AuthEntry>
+            </div>
+          ) : (
+            <>
+              {profileLoadFailed && (
+                <div className="leaderboard-city-sharing__status">
+                  <p role="alert">{t("Your leaderboard profile could not be loaded. Try again.")}</p>
+                  <button type="button" className="leaderboard-link-button" data-testid="leaderboard-profile-retry" onClick={onProfileRetry}>
+                    {t("Try again")}
+                  </button>
+                </div>
+              )}
+              <fieldset className="leaderboard-city-sharing" data-testid="leaderboard-city-sharing">
+                <legend>{t("Cities to share")}</legend>
+                {cities.length > 0 && (
+                  <div className="leaderboard-city-sharing__actions">
+                    <span>{t("Cities selected")} <strong>{formatNumber(selectedCityIds.length, 0)}</strong></span>
+                    <button
+                      type="button"
+                      disabled={!profileLoaded || pending}
+                      onClick={() => setEditedCityIds(cities.map(city => city.cityId))}
+                    >{t("Select all")}</button>
+                  </div>
+                )}
+                {cityStatus === "loading" && <p className="leaderboard-city-sharing__status" role="status">{t("Loading your cities…")}</p>}
+                {cityStatus === "error" && (
+                  <div className="leaderboard-city-sharing__status">
+                    <p role="alert">{t("Your private discovery data could not be loaded. Try again in a moment.")}</p>
+                    <button type="button" className="leaderboard-link-button" data-testid="leaderboard-preview-retry" onClick={() => {
+                      setCityStatus("loading");
+                      setCityAttempt(attempt => attempt + 1);
+                    }}>{t("Try again")}</button>
+                  </div>
+                )}
+                {cityStatus === "ready" && cities.length === 0 && <p className="leaderboard-city-sharing__status" role="status">{t("Explore a city and sync your discoveries to share it here.")}</p>}
+                {cities.length > 0 && <div className="leaderboard-city-sharing__list">
+                  {cities.map((city) => {
+                    const published = publishedCities.get(city.cityId);
+                    const discoveredKm = cityDistances.get(city.cityId) ?? published?.discoveredKm;
                     return (
                       <label key={city.cityId}>
                         <input
                           type="checkbox"
-                          checked={selectedCityIds.includes(city.cityId)}
+                          checked={selection.has(city.cityId)}
+                          disabled={!profileLoaded || pending}
+                          data-testid={`leaderboard-share-city-${city.cityId}`}
                           onChange={(event) => {
-                            citySelectionDirty.current = true;
-                            setSelectedCityIds((current) =>
+                            setEditedCityIds(
                               event.target.checked
-                                ? [...current, city.cityId]
-                                : current.filter(
-                                  (cityId) => cityId !== city.cityId,
-                                ),
+                                ? [...selectedCityIds, city.cityId]
+                                : selectedCityIds.filter(cityId => cityId !== city.cityId),
                             );
                           }}
                         />
-                        <span className="leaderboard-city-sharing__artwork">
-                          {latestMilestone ? (
-                            <>
-                              <AchievementArtwork
-                                image={latestMilestone.image}
-                                title={latestMilestone.title}
-                                size={28}
-                              />
-                              <CityLevelStars level={latestMilestone.level} />
-                            </>
-                          ) : (
-                            <CityLevelStars level={0} />
-                          )}
-                        </span>
-                        <span className="leaderboard-city-sharing__identity">
-                          <span>{city.cityName}</span>
-                          <small>
-                            {latestMilestone?.title ??
-                              t("First Footprint at 5 km")}
-                          </small>
-                        </span>
-                        <strong>{formatDistance(city.discoveredKm)}</strong>
+                        <span className="leaderboard-city-sharing__identity">{city.cityName}</span>
+                        <strong data-testid={`leaderboard-city-distance-${city.cityId}`}>
+                          {discoveredKm === undefined ? "—" : formatDistance(discoveredKm)}
+                        </strong>
                       </label>
                     );
                   })}
-              </div>
-            </fieldset>
-            <section
-              className="leaderboard-achievement-preview"
-              aria-labelledby="public-achievements-title"
+                </div>}
+                {cityStatus === "ready" && missingDistances && distanceStatus === "loading" && (
+                  <p className="leaderboard-city-sharing__status" role="status">{t("Calculating your city distances…")}</p>
+                )}
+                {distanceStatus === "error" && (
+                  <div className="leaderboard-city-sharing__status">
+                    <p role="alert">{t("Could not update your city distances.")}</p>
+                    <button type="button" className="leaderboard-link-button" data-testid="leaderboard-distance-retry" onClick={() => {
+                      setDistanceStatus("loading");
+                      setDistanceAttempt(attempt => attempt + 1);
+                    }}>{t("Try again")}</button>
+                  </div>
+                )}
+              </fieldset>
+              {walkStatus === "error" && (
+                <div className="leaderboard-city-sharing__status">
+                  <p role="alert">{t("Could not check for new journeys to publish.")}</p>
+                  <button type="button" className="leaderboard-link-button" onClick={() => {
+                    setWalkCheck(null);
+                    setWalkCheckAttempt(attempt => attempt + 1);
+                  }}>{t("Try again")}</button>
+                </div>
+              )}
+              {!entryId && publicNameField}
+              <details className="leaderboard-account-settings" ref={accountSettingsRef}>
+                <summary data-testid="leaderboard-account-settings">
+                  {t("Account settings")} <ChevronIcon size={16} />
+                </summary>
+                <div className="leaderboard-account-settings__body">
+                  <div className="leaderboard-account-line">
+                    <ExplorerAvatar name={displayName || user.email || t("Explorer")} />
+                    <span>
+                      <strong>{user.email}</strong>
+                      <small>{t("Private Hecate account")}</small>
+                    </span>
+                  </div>
+                  {entryId && publicNameField}
+                  <div className="leaderboard-settings-row">
+                    <strong>{t("Automatic data updates")}</strong>
+                    <button
+                      type="button"
+                      className={`leaderboard-toggle ${autoUpdatesEnabled ? "is-on" : ""}`}
+                      role="switch"
+                      aria-checked={autoUpdatesEnabled}
+                      aria-label={t("Automatic data updates")}
+                      onClick={() => {
+                        const next = !autoUpdatesEnabled;
+                        setAutoUpdatesEnabled(next);
+                        setAutomaticUpdatesEnabled(next);
+                      }}
+                    >
+                      {autoUpdatesEnabled ? t("On") : t("Off")}
+                    </button>
+                  </div>
+                  {entryId && (
+                    <button
+                      className="leaderboard-unpublish"
+                      type="button"
+                      onClick={() => void unpublish()}
+                      disabled={pending}
+                    >
+                      {unpublishing
+                        ? t("Stopping sharing…")
+                        : t("Stop sharing my ranking")}
+                    </button>
+                  )}
+                </div>
+              </details>
+            </>
+          )}
+          {!user && statusMessage}
+        </div>
+        {isSyncConfigured && user && (
+          <footer className="leaderboard-panel__footer" data-testid="leaderboard-panel-footer">
+            {statusMessage}
+            <button
+              className="leaderboard-link-button leaderboard-panel__sign-out"
+              type="button"
+              data-testid="leaderboard-sign-out"
+              onClick={() => void supabase?.auth.signOut({ scope: "local" })}
+              disabled={pending}
+            >{t("Sign out")}</button>
+            <button
+              className="leaderboard-primary-button"
+              type="button"
+              data-testid="leaderboard-publish"
+              onClick={() => void publish()}
+              disabled={!canPublish}
             >
-              <div>
-                <strong id="public-achievements-title">{t("Public achievements")}</strong>
-                <span>{t("All earned achievements appear automatically.")}</span>
-              </div>
-              {snapshot?.achievements.length ? (
-                <ul>
-                  {snapshot.achievements.map((achievementId) => {
-                    const achievement =
-                      personalAchievementDefinition(achievementId);
-                    return (
-                      <li key={achievementId}>
-                        <AchievementArtwork
-                          image={achievement.image}
-                          title={achievement.title}
-                          size={30}
-                        />
-                        <span>{achievement.title}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <p>{t("Your first earned achievement will appear here.")}</p>
-              )}
-            </section>
-            <div className="leaderboard-preview" aria-busy={loadingSnapshot}>
-              <div>
-                <small>{t("Shared ground")}</small>
-                <strong>
-                  {loadingSnapshot
-                    ? "—"
-                    : formatDistance(
-                      snapshot?.cities
-                        .filter((city) =>
-                          selectedCityIds.includes(city.cityId),
-                        )
-                        .reduce(
-                          (total, city) => total + city.discoveredKm,
-                          0,
-                        ) ?? 0,
-                    )}
-                </strong>
-              </div>
-              <div>
-                <small>{t("Cities")}</small>
-                <strong>
-                  {loadingSnapshot ? "—" : selectedCityIds.length}
-                </strong>
-              </div>
-              <div>
-                <small>{t("Achievements")}</small>
-                <strong>{t("{{value0}} earned", { value0: snapshot?.achievements.length ?? 0 })}</strong>
-              </div>
-            </div>
-            <div className="leaderboard-settings-row">
-              <div>
-                <small>{t("Live data")}</small>
-                <strong>{t("Automatic data updates")}</strong>
-              </div>
-              <button
-                type="button"
-                className={`leaderboard-toggle ${autoUpdatesEnabled ? "is-on" : ""}`}
-                role="switch"
-                aria-checked={autoUpdatesEnabled}
-                onClick={() => {
-                  const next = !autoUpdatesEnabled;
-                  setAutoUpdatesEnabled(next);
-                  setAutomaticUpdatesEnabled(next);
-                }}
-              >
-                {autoUpdatesEnabled ? t("On") : t("Off")}
-              </button>
-            </div>
-            <div className="leaderboard-publishing-actions">
-              <button
-                className="leaderboard-primary-button"
-                type="button"
-                onClick={() => void publish()}
-                disabled={
-                  pending || loadingSnapshot || !snapshot || !profileLoaded
-                }
-              >
-                {pending && !unpublishing
-                  ? t("Updating…")
-                  : entryId
-                    ? t("Update my ranking")
-                    : t("Publish my ranking")}
-              </button>
-              {entryId && (
-                <button
-                  className="leaderboard-unpublish"
-                  type="button"
-                  onClick={() => void unpublish()}
-                  disabled={pending}
-                >
-                  {unpublishing
-                    ? t("Stopping sharing…")
-                    : t("Stop sharing my ranking")}
-                </button>
-              )}
-            </div>
-            <div className="leaderboard-footer-actions">
-              <button
-                className="leaderboard-link-button"
-                type="button"
-                onClick={() => void supabase?.auth.signOut({ scope: "local" })}
-                disabled={pending}
-              >{t("Sign out")}</button>
-            </div>
-          </>
-        )}
-        {message && (
-          <div
-            className={`leaderboard-message ${error ? "leaderboard-message--error" : ""}`}
-            role={error ? "alert" : "status"}
-          >
-            {message}
-          </div>
+              {pending && !unpublishing
+                ? t("Updating…")
+                : entryId
+                  ? t("Update my ranking")
+                  : t("Publish my ranking")}
+            </button>
+          </footer>
         )}
       </aside>
     </div>
   );
 }
 
-export function WebLeaderboard() {
+type NativeLeaderboardPresentation = {
+  destination: LeaderboardDestination;
+  onClose: () => void;
+};
+
+export function WebLeaderboard({ nativePresentation }: { nativePresentation?: NativeLeaderboardPresentation }) {
   useAppTranslation();
   const [languageSheetOpen, setLanguageSheetOpen] = useState(false);
   const [cityGroups, setCityGroups] = useState<LeaderboardCitySummary[]>([]);
@@ -724,28 +752,59 @@ export function WebLeaderboard() {
   const [pagePending, setPagePending] = useState(false);
   const refreshPending = useRef(false);
   const cityPageCount = useRef(1);
-  const [focusedCitySlug, setFocusedCitySlug] = useState<string | null>(() =>
-    leaderboardCitySlugFromHash(window.location.hash),
-  );
+  const [focusedCitySlug, setFocusedCitySlug] = useState<string | null>(() => {
+    if (!nativePresentation) return leaderboardCitySlugFromHash(window.location.hash);
+    const destination = nativePresentation.destination;
+    return destination.view === "board" && destination.cityName ? leaderboardCitySlug(destination.cityName) : null;
+  });
   const [focusedEntryId, setFocusedEntryId] = useState<string | null>(null);
   const [showingMoreCities, setShowingMoreCities] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(() => nativePresentation
+    ? nativePresentation.destination.view === "ranking"
+    : new URLSearchParams(window.location.search).get("join") === "1");
   const [rankingToast, setRankingToast] = useState("");
   const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(!supabase);
   const [myProfile, setMyProfile] = useState<LeaderboardProfile | null>(null);
   const [profileLoadedUserId, setProfileLoadedUserId] = useState<string | null>(
     null,
   );
+  const [profileFailedUserId, setProfileFailedUserId] = useState<string | null>(null);
+  const profileRequest = useRef(0);
   const boardRef = useRef<HTMLElement | null>(null);
   const userIdRef = useRef<string | null>(null);
   userIdRef.current = user?.id ?? null;
+  const closeNative = nativePresentation?.onClose;
+  const nativeBackAction = useRef<() => void>(() => undefined);
+  nativeBackAction.current = () => {
+    if (languageSheetOpen) setLanguageSheetOpen(false);
+    else if (focusedEntryId) setFocusedEntryId(null);
+    else if (panelOpen) setPanelOpen(false);
+    else closeNative?.();
+  };
+
+  useEffect(() => {
+    if (!closeNative || Capacitor.getPlatform() !== "android") return;
+    let active = true;
+    const listener = CapacitorApp.addListener("backButton", () => {
+      if (active) nativeBackAction.current();
+    });
+    const reportError = (error: Error) => {
+      console.error("Could not manage native leaderboard back navigation", { error: errorDiagnostic(error) });
+    };
+    void listener.catch(reportError);
+    return () => {
+      active = false;
+      void listener.then(handle => handle.remove(), () => undefined).catch(reportError);
+    };
+  }, [closeNative]);
 
   const navigateToCity = (cityName: string | null): void => {
     setShowingMoreCities(false);
     const hash = leaderboardCityHash(cityName);
-    if (window.location.hash !== hash) {
+    if (!closeNative && window.location.hash !== hash) {
       window.history.pushState(
         null,
         "",
@@ -756,6 +815,7 @@ export function WebLeaderboard() {
   };
 
   useEffect(() => {
+    if (closeNative) return;
     const syncCityFromUrl = (): void => {
       setShowingMoreCities(false);
       setFocusedCitySlug(leaderboardCitySlugFromHash(window.location.hash));
@@ -766,7 +826,7 @@ export function WebLeaderboard() {
       window.removeEventListener("popstate", syncCityFromUrl);
       window.removeEventListener("hashchange", syncCityFromUrl);
     };
-  }, []);
+  }, [closeNative]);
 
   const refresh = async () => {
     if (refreshPending.current) return;
@@ -789,16 +849,30 @@ export function WebLeaderboard() {
     }
   };
 
-  const refreshMine = async () => {
+  const loadAccountRanking = useCallback(async (expectedUserId: string): Promise<void> => {
+    const request = ++profileRequest.current;
+    setProfileFailedUserId(null);
+    const isCurrent = () => profileRequest.current === request && userIdRef.current === expectedUserId;
+    try {
+      const profile = await loadMyLeaderboardProfile();
+      if (!isCurrent()) return;
+      const entry = profile?.entryId ? await loadLeaderboardEntry(profile.entryId) : null;
+      if (!isCurrent()) return;
+      if (profile?.entryId && !entry) throw new Error("The published leaderboard entry could not be loaded.");
+      setMyProfile(profile);
+      setMyEntry(entry);
+      setProfileLoadedUserId(expectedUserId);
+    } catch (error) {
+      if (!isCurrent()) return;
+      console.error("Could not load the signed-in leaderboard profile", { error: errorDiagnostic(error) });
+      setProfileLoadedUserId(null);
+      setProfileFailedUserId(expectedUserId);
+    }
+  }, []);
+
+  const refreshMine = async (): Promise<void> => {
     const expectedUserId = userIdRef.current;
-    const [, profile] = await Promise.all([
-      refresh(),
-      expectedUserId ? loadMyLeaderboardProfile().catch(() => null) : null,
-    ]);
-    if (userIdRef.current !== expectedUserId) return;
-    setMyProfile(profile);
-    setMyEntry(profile?.entryId ? await loadLeaderboardEntry(profile.entryId) : null);
-    setProfileLoadedUserId(expectedUserId);
+    if (expectedUserId) await Promise.all([refresh(), loadAccountRanking(expectedUserId)]);
   };
 
   useEffect(() => {
@@ -871,7 +945,7 @@ export function WebLeaderboard() {
   useEffect(() => {
     if (!supabase) return;
     return observeAuthSession(supabase, (session, event) => {
-      if (event === "SIGNED_OUT") {
+      if (!closeNative && event === "SIGNED_OUT") {
         setAppearancePreference("system");
         void setLanguagePreference("system").catch((error: Error) => {
           console.error("Could not reset language after sign-out", { error });
@@ -879,43 +953,22 @@ export function WebLeaderboard() {
         });
       }
       setUser(session?.user ?? null);
+      setAuthReady(true);
     }, (error) => {
       console.error("Could not read account session", { error: errorDiagnostic(error) });
       setLoadError(error.message);
     });
-  }, []);
+  }, [closeNative]);
 
+  const sessionUserId = user?.id;
   useEffect(() => {
-    if (!user) {
-      setMyProfile(null);
-      setMyEntry(null);
-      setProfileLoadedUserId(null);
-      return;
-    }
-    const expectedUserId = user.id;
-    let active = true;
     setMyProfile(null);
     setMyEntry(null);
     setProfileLoadedUserId(null);
-    void loadMyLeaderboardProfile()
-      .then(async (profile) => {
-        const entry = profile?.entryId ? await loadLeaderboardEntry(profile.entryId) : null;
-        if (active && userIdRef.current === expectedUserId) {
-          setMyProfile(profile);
-          setMyEntry(entry);
-        }
-      })
-      .catch(() => {
-        if (active && userIdRef.current === expectedUserId) setMyProfile(null);
-      })
-      .finally(() => {
-        if (active && userIdRef.current === expectedUserId)
-          setProfileLoadedUserId(expectedUserId);
-      });
-    return () => {
-      active = false;
-    };
-  }, [user?.id]);
+    setProfileFailedUserId(null);
+    if (sessionUserId) void loadAccountRanking(sessionUserId);
+    return () => { profileRequest.current += 1; };
+  }, [loadAccountRanking, sessionUserId]);
 
   const remainingCities = cityGroups.slice(9);
   const focusedCity =
@@ -993,22 +1046,27 @@ export function WebLeaderboard() {
       )}
       <TopographyBackground />
       <header className="leaderboard-header">
-        <a
-          className="leaderboard-brand"
-          href="/"
-          aria-label={t("Hecate leaderboard home")}
-        >
-          <span>
-            <HecateMark size={26} />
-          </span>
-          {t("Hecate")} </a>
+        {closeNative ? (
+          <button type="button" className="leaderboard-brand leaderboard-brand--back" data-testid="native-leaderboard-back"
+            aria-label={t("Back")} data-swipe-back onClick={closeNative}>
+            <span className="leaderboard-brand__mark"><ChevronIcon size={20} /></span>
+            <span className="leaderboard-brand__title">{t("Leaderboard")}</span>
+          </button>
+        ) : (
+          <a className="leaderboard-brand" href="/" aria-label={t("Hecate leaderboard home")}>
+            <span className="leaderboard-brand__mark"><HecateMark size={26} /></span>
+            <span className="leaderboard-brand__title">
+              {t("Hecate")}
+              <span className="leaderboard-brand__section">{t("Leaderboard")}</span>
+            </span>
+          </a>
+        )}
         {languageSheetOpen && <LanguageSettings onBack={() => setLanguageSheetOpen(false)} onClose={() => setLanguageSheetOpen(false)} />}
         <nav aria-label={t("Leaderboard navigation")}>
           <LeaderboardLanguageButton onClick={() => setLanguageSheetOpen(true)} />
-          <span>{t("Leaderboard")}</span>
           <button type="button" className="leaderboard-account-button" data-testid="leaderboard-account-open" onClick={() => setPanelOpen(true)}>
             <UserIcon size={17} />
-            {myEntryId ? t("My ranking") : t("Join the board")}
+            {myEntryId || (closeNative && user) ? t("My ranking") : t("Join the board")}
           </button>
         </nav>
       </header>
@@ -1018,38 +1076,40 @@ export function WebLeaderboard() {
           <span />  {t("Live leaderboard")} </div>
         <h1>{t("leaderboard.heroQuestion")}</h1>
         <p>{t("Every walk reveals a little more. See who has uncovered the most new ground and how your favorite cities compare.")}</p>
-        <div
-          className="leaderboard-app-actions"
-          aria-label={t("Get or open Hecate")}
-        >
-          <a
-            className="leaderboard-app-store-badge"
-            href={APP_STORE_URL}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={t("Download Hecate on the App Store")}
+        {!closeNative && (
+          <div
+            className="leaderboard-app-actions"
+            aria-label={t("Get or open Hecate")}
           >
-            <img
-              src={APP_STORE_BADGE_URL}
-              alt={t("Download on the App Store")}
-              width="133"
-              height="44"
-            />
-          </a>
-          <a
-            className="leaderboard-open-app-badge"
-            href={APP_DEEP_LINK}
-            aria-label={t("Open Hecate app")}
-          >
-            <span aria-hidden="true">
-              <HecateMark size={22} />
-            </span>
-            <span>
-              <small>{t("OPEN IN")}</small>
-              <strong>{t("Hecate")}</strong>
-            </span>
-          </a>
-        </div>
+            <a
+              className="leaderboard-app-store-badge"
+              href={APP_STORE_URL}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={t("Download Hecate on the App Store")}
+            >
+              <img
+                src={APP_STORE_BADGE_URL}
+                alt={t("Download on the App Store")}
+                width="133"
+                height="44"
+              />
+            </a>
+            <a
+              className="leaderboard-open-app-badge"
+              href={APP_DEEP_LINK}
+              aria-label={t("Open Hecate app")}
+            >
+              <span aria-hidden="true">
+                <HecateMark size={22} />
+              </span>
+              <span>
+                <small>{t("OPEN IN")}</small>
+                <strong>{t("Hecate")}</strong>
+              </span>
+            </a>
+          </div>
+        )}
       </section>
 
       <section
@@ -1243,7 +1303,10 @@ export function WebLeaderboard() {
           >
             {remainingCities.map((group, index) => (
               <li key={group.cityId}>
-                <a href={leaderboardCityHash(group.cityName)}>
+                <a href={leaderboardCityHash(group.cityName)} onClick={closeNative ? event => {
+                  event.preventDefault();
+                  navigateToCity(group.cityName);
+                } : undefined}>
                   <span className="city-detail-list__rank">{index + 10}</span>
                   <strong>{group.cityName}</strong>
                   <span>
@@ -1311,13 +1374,15 @@ export function WebLeaderboard() {
         </button>
       </section>
 
-      <footer className="leaderboard-footer">
-        <span>{t("Hecate · Discover your world")}</span>
-        <nav>
-          <a href="/privacy-policy.html">{t("Privacy")}</a>
-          <a href="/support.html">{t("Support")}</a>
-        </nav>
-      </footer>
+      {!closeNative && (
+        <footer className="leaderboard-footer">
+          <span>{t("Hecate · Discover your world")}</span>
+          <nav>
+            <a href="/privacy-policy.html">{t("Privacy")}</a>
+            <a href="/support.html">{t("Support")}</a>
+          </nav>
+        </footer>
+      )}
       <LeaderboardAccountPanel
         key={user?.id ?? "signed-out"}
         open={panelOpen}
@@ -1326,7 +1391,10 @@ export function WebLeaderboard() {
         publishedDisplayName={currentProfile?.displayName ?? null}
         displayNameChanges={currentProfile?.displayNameChanges ?? 0}
         profileLoaded={profileLoaded}
-        publishedCityIds={myEntry?.cities.map((city) => city.cityId) ?? []}
+        profileLoadFailed={!!sessionUserId && profileFailedUserId === sessionUserId}
+        onProfileRetry={() => { if (sessionUserId) void loadAccountRanking(sessionUserId); }}
+        authPending={!!closeNative && !authReady}
+        publishedEntry={myEntry?.entryId === myEntryId ? myEntry : null}
         onClose={() => setPanelOpen(false)}
         onPublished={refreshMine}
         onPublishSuccess={(message) => {

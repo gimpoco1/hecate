@@ -27,7 +27,7 @@ export function restartOnboarding(): void {
 const introPages = [
   { kind: "discover", title: "Your world, waiting to be revealed", description: "Explore on foot or by bike. Reveal new streets with every journey.", caption: null },
   { kind: "journey", title: "Make your first discovery", description: "Tap Start on the map, head outside, then stop to see what you discovered.", caption: null },
-  { kind: "features", title: "Follow your curiosity", description: "Plan routes, save favorite places, and celebrate your progress in your profile.", caption: null },
+  { kind: "features", title: "Follow your curiosity", description: "Plan routes, save favorite places, and celebrate your progress in your profile.", caption: "Compare discoveries by city on the optional leaderboard. Sign in to find the setup guide in Profile." },
   { kind: "location", title: "Find your starting point", description: "See where you are and record the journeys you choose to start.", caption: "Optional. You choose when to record." },
   { kind: "notifications", title: "A little nudge to explore", description: "Get a nudge to explore new ground, even with the app in the background.", caption: "Optional. Enable notifications now or later in Settings." },
   { kind: "motion", title: "Keep discovery reminders working", description: "Allow {{permission}} to detect movement for background discovery reminders.", caption: "Also requires notifications and Always location access." },

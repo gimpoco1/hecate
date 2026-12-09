@@ -119,8 +119,14 @@ function discoveryJourneyMetricsForFootprints(
           recordedAt: previous.recordedAt + (point.recordedAt - previous.recordedAt) * progress,
         };
         samples.push(sample);
-        const footprint = footprintForPoint(sample);
-        const unlocksNewGround = footprint.some(cell => !revealed.has(discoveryCellKey(cell)));
+        let unlocksNewGround = false;
+        for (const cell of footprintForPoint(sample)) {
+          const key = discoveryCellKey(cell);
+          if (!revealed.has(key)) {
+            revealed.add(key);
+            unlocksNewGround = true;
+          }
+        }
         distanceSinceLastUnlockKm += stepDistance;
         if (unlocksNewGround) {
           // A cell unlock represents the last small stretch of newly revealed
@@ -135,7 +141,6 @@ function discoveryJourneyMetricsForFootprints(
           }
           distanceSinceLastUnlockKm = 0;
         }
-        footprint.forEach(cell => revealed.add(discoveryCellKey(cell)));
       }
     }
 

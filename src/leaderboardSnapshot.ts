@@ -1,5 +1,5 @@
 import { evaluatePersonalAchievementsInTimeZone, type PersonalAchievementId } from "./achievements.ts";
-import { discoveredCityDistanceKm, discoveredCityPercentage, type CityBoundary } from "./city.ts";
+import { discoveredCityProgress, type CityBoundary } from "./city.ts";
 import { discoveredDistanceKm } from "./geo.ts";
 import type { Coordinate, DiscoveryCell } from "./types.ts";
 
@@ -13,27 +13,41 @@ export function leaderboardSnapshotFromDiscovery(
   cities: CityBoundary[],
   timeZone: string,
 ): LeaderboardSnapshot {
-  const citySnapshots = cities
-    .map(city => ({
-      cityId: city.id,
-      cityName: city.name,
-      // Match the native city drawer exactly. Cells determine revealed area and
-      // percentage, but their ordered centers are only an approximate route and
-      // must never be used as a kilometre counter.
-      discoveredKm: discoveredCityDistanceKm(points, city),
-      discoveredPercentage: discoveredCityPercentage(cells, city),
-    }))
-    .sort((a, b) => b.discoveredPercentage - a.discoveredPercentage);
-
   return {
     calculationVersion: LEADERBOARD_CALCULATION_VERSION,
     // Overall discovery is global new ground. City rows are clipped to their
     // boundaries, so Barcelona can correctly show 17.9 km while the account's
     // complete discovery total remains 18.3 km.
     totalDiscoveredKm: discoveredDistanceKm(points),
-    cities: citySnapshots,
+    cities: leaderboardCityScores(points, cells, cities),
     achievements: evaluatePersonalAchievementsInTimeZone(points, cities, timeZone).filter(value => value.earned).map(value => value.definition.id),
   };
+}
+
+/**
+ * Score only shared cities. Personal achievements still use the full discovery history.
+ */
+export function leaderboardSnapshotForPublication(
+  points: Coordinate[],
+  cells: DiscoveryCell[],
+  cities: CityBoundary[],
+  selectedCityIds: ReadonlySet<string>,
+  timeZone: string,
+): LeaderboardSnapshot {
+  const sharedCities = leaderboardCityScores(points, cells, cities.filter(city => selectedCityIds.has(city.id)));
+  return {
+    calculationVersion: LEADERBOARD_CALCULATION_VERSION,
+    totalDiscoveredKm: sharedCities.reduce((total, city) => total + city.discoveredKm, 0),
+    cities: sharedCities,
+    achievements: evaluatePersonalAchievementsInTimeZone(points, cities, timeZone).filter(value => value.earned).map(value => value.definition.id),
+  };
+}
+
+function leaderboardCityScores(points: Coordinate[], cells: DiscoveryCell[], cities: CityBoundary[]): LeaderboardCity[] {
+  return cities.map(city => {
+    const { distance, percentage } = discoveredCityProgress(points, cells, city);
+    return { cityId: city.id, cityName: city.name, discoveredKm: distance, discoveredPercentage: percentage };
+  }).sort((a, b) => b.discoveredPercentage - a.discoveredPercentage);
 }
 
 export function leaderboardSnapshotForCities(

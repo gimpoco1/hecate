@@ -76,13 +76,15 @@ export function parseStoredCell(value: unknown): DiscoveryCell {
 }
 
 /** Stable pages avoid the hosted API's implicit row cap without truncating an account's history. */
-export async function loadStoredWalkPoints(client: SupabaseClient): Promise<Coordinate[]> {
+export async function loadStoredWalkPoints(client: SupabaseClient, signal?: AbortSignal): Promise<Coordinate[]> {
   const points: Coordinate[] = [];
   let cursor: WalkCursor | null = null;
   for (;;) {
-    const { data, error } = await client.rpc("get_walk_routes_page", {
+    signal?.throwIfAborted();
+    const request = client.rpc("get_walk_routes_page", {
       p_after_started_at: cursor?.startedAt ?? null, p_after_id: cursor?.id ?? null, p_limit: 20,
     });
+    const { data, error } = await (signal ? request.abortSignal(signal) : request);
     if (error) throw error;
     if (!Array.isArray(data)) throw new TypeError(t("The walk-history page response must be an array."));
     for (const row of data) {
@@ -107,12 +109,14 @@ export async function loadStoredCells(client: SupabaseClient): Promise<Discovery
   }
 }
 
-export async function loadStoredCities(client: SupabaseClient): Promise<CityBoundary[]> {
+export async function loadStoredCities(client: SupabaseClient, signal?: AbortSignal): Promise<CityBoundary[]> {
   const cities: CityBoundary[] = [];
   for (let offset = 0; ; offset += 20) {
-    const { data, error } = await client.from("discovered_cities")
+    signal?.throwIfAborted();
+    const request = client.from("discovered_cities")
       .select("city_id,name,geometry,first_discovered_at,last_discovered_at")
       .order("last_discovered_at", { ascending: false }).order("city_id").range(offset, offset + 19);
+    const { data, error } = await (signal ? request.abortSignal(signal) : request);
     if (error) throw error;
     if (!Array.isArray(data)) throw new TypeError(t("The discovered-city page response must be an array."));
     cities.push(...data.map(parseStoredCity));

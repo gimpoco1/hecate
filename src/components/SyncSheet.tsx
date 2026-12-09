@@ -30,7 +30,6 @@ import { isSyncConfigured, supabase } from "../storage";
 import { currentWorldMilestone } from "../badges";
 import { displayNameForUser, loadMyLeaderboardProfile } from "../leaderboard";
 import type { FavoritePlace } from "../favoritePlaces";
-import { hostedLeaderboardUrl, publicLeaderboardUrl } from "../routes";
 import { WorldMilestoneIcon } from "./WorldMilestones";
 import {
   AchievementsIcon,
@@ -64,6 +63,7 @@ type Props = {
   onReturnHighlightEnd: () => void;
   initialAuthIntent?: PasswordIntent;
   onClose: () => void;
+  onLeaderboardOpen: () => void;
   onFeedbackOpen: () => void;
   onTourOpen: () => void;
   reminderEnabled: boolean;
@@ -180,6 +180,7 @@ export function SyncSheet({
   onReturnHighlightEnd,
   initialAuthIntent = "signin",
   onClose,
+  onLeaderboardOpen,
   onFeedbackOpen,
   onTourOpen,
   reminderEnabled,
@@ -536,24 +537,6 @@ export function SyncSheet({
   };
   const currentWorldRank = currentWorldMilestone(travelledDistance);
 
-  const openLeaderboard = async () => {
-    const nativePlatform = Capacitor.isNativePlatform();
-    const leaderboardUrl = nativePlatform
-      ? hostedLeaderboardUrl()
-      : publicLeaderboardUrl(window.location.origin);
-
-    if (nativePlatform) {
-      try {
-        await Browser.open({ url: leaderboardUrl });
-        return;
-      } catch {
-        // Fall back to a browser tab if the native browser plugin is unavailable.
-      }
-    }
-
-    window.open(leaderboardUrl, "_blank", "noopener,noreferrer");
-  };
-
   const openCoffeeSupport = async () => {
     const coffeeUrl = "https://buymeacoffee.com/devgiaco";
 
@@ -778,7 +761,6 @@ export function SyncSheet({
                 </div>
                 <div className="account-navigation__heading account-navigation__heading--community">
                   <strong>{t("Community")}</strong>
-                  <small>{t("Compare your progress and keep your public snapshot current")}</small>
                 </div>
                 <section
                   className="account-community-card"
@@ -787,10 +769,9 @@ export function SyncSheet({
                   <button
                     type="button"
                     className="account-community-link account-community-link--grouped"
+                    data-testid="profile-leaderboard-open"
                     aria-label={t("Open the public leaderboard")}
-                    onClick={() => {
-                      void openLeaderboard();
-                    }}
+                    onClick={onLeaderboardOpen}
                   >
                     <span
                       className="account-community-link__mark"
@@ -800,7 +781,7 @@ export function SyncSheet({
                     </span>
                     <span>
                       <strong>{t("Leaderboard")}</strong>
-                      <small>{t("Compare your city and worldwide ranking")}</small>
+                      <small>{t("Compare new ground discovered in each city")}</small>
                     </span>
                     <span
                       className="account-community-link__action"
@@ -810,6 +791,25 @@ export function SyncSheet({
                       <ChevronIcon size={16} strokeWidth={2.3} />
                     </span>
                   </button>
+                  <details className="account-leaderboard-guide" data-testid="profile-leaderboard-guide">
+                    <summary>
+                      <InfoIcon size={16} />
+                      <span>{t("How to join the leaderboard")}</span>
+                      <ChevronIcon size={15} strokeWidth={2.3} />
+                    </summary>
+                    <div className="account-leaderboard-guide__body">
+                      <p>{t("Your city rank is based on how far you’ve traveled while revealing new ground.")}</p>
+                      <ol>
+                        <li>{Capacitor.isNativePlatform()
+                          ? t("Once your discoveries have synced, open the leaderboard above and choose “{{ranking}}”.", { ranking: t("My ranking") })
+                          : t("Once your discoveries have synced, open the leaderboard above. Choose “{{join}}” and sign in with the same Hecate account.", { join: t("Join the board") })}</li>
+                        <li>{t("Choose your public name and select the cities you want to share.")}</li>
+                        <li>{t("Review what will be public, then choose “{{publish}}”.", { publish: t("Publish my ranking") })}</li>
+                      </ol>
+                      <p>{t("Your public name, selected city totals, and earned achievements are visible. Your routes and discovery map stay private.")}</p>
+                      <p>{t("Return to “{{ranking}}” to change your shared cities or remove your public ranking.", { ranking: t("My ranking") })}</p>
+                    </div>
+                  </details>
                   <section
                     className="account-community-settings"
                     aria-label={t("Community settings")}
@@ -817,7 +817,7 @@ export function SyncSheet({
                     <div className="account-setting">
                       <div>
                         <strong>{t("Live data")}</strong>
-                        <p>{t("Refresh your leaderboard, badges, and public snapshot after each completed tracking session unless you switch this off.")}</p>
+                        <p>{t("After you join, your ranking updates when a completed journey syncs. With this off, choose “{{update}}” on the leaderboard.", { update: t("Update my ranking") })}</p>
                       </div>
                       <button
                         type="button"

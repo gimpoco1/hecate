@@ -6,7 +6,7 @@ import { createClient, type PostgrestError } from "@supabase/supabase-js";
 import { canonicalCityForStoredBoundary } from "../../../src/city.ts";
 import { loadStoredDiscovery } from "../../../src/discoveryStorage.ts";
 import { discoveryCellsFromPoints, mergeDiscoveryCells } from "../../../src/geo.ts";
-import { leaderboardSnapshotFromDiscovery, leaderboardSnapshotForCities } from "../../../src/leaderboardSnapshot.ts";
+import { leaderboardSnapshotForPublication } from "../../../src/leaderboardSnapshot.ts";
 import { PayloadTooLargeError, readJson } from "../_shared/http.ts";
 
 type PublishRequest = { displayName: string; cityIds: string[]; timeZone: string };
@@ -67,12 +67,12 @@ Deno.serve(async (request: Request): Promise<Response> => {
     // Every read uses the caller's JWT and RLS. The request never supplies scores or achievements.
     const stored = await loadStoredDiscovery(client);
     const cities = await Promise.all(stored.cities.map(canonicalCityForStoredBoundary));
-    const uniqueCities = [...new Map(cities.map(city => [city.id, city])).values()];
-    if (submission.cityIds.some(id => !uniqueCities.some(city => city.id === id))) {
+    const citiesById = new Map(cities.map(city => [city.id, city]));
+    if (submission.cityIds.some(id => !citiesById.has(id))) {
       return Response.json({ error: "A selected city is not in your saved discovery history. Sync your app and try again." }, { status: 400, headers });
     }
     const cells = mergeDiscoveryCells(stored.cells, discoveryCellsFromPoints(stored.points));
-    const snapshot = leaderboardSnapshotForCities(leaderboardSnapshotFromDiscovery(stored.points, cells, uniqueCities, submission.timeZone), submission.cityIds);
+    const snapshot = leaderboardSnapshotForPublication(stored.points, cells, [...citiesById.values()], new Set(submission.cityIds), submission.timeZone);
     const service = createClient(url, environment("SUPABASE_SERVICE_ROLE_KEY"), {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     });
