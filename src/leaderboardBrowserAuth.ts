@@ -92,7 +92,7 @@ export async function completeLeaderboardBrowserSignIn(chooseAccount: ChooseLead
     body: { code, userId: account.userId, email: account.email },
   });
   if (error instanceof FunctionsHttpError && error.context.status === 409) {
-    throw new Error(t("You have an active sign-in or password reset link. Use that link or sign in directly in the browser."));
+    throw new Error(t("You have a pending account link. Use it or sign in directly in the browser."));
   }
   if (error || !data) {
     throw new Error(signInFailed, { cause: error });

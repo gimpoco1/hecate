@@ -16,8 +16,8 @@ function hex(bytes: Uint8Array): string {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function codeHash(code: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return hex(new Uint8Array(digest));
 }
 
@@ -48,7 +48,7 @@ async function issueHandoff(request: Request, auth: SupabaseClient, service: Sup
 
   const code = hex(crypto.getRandomValues(new Uint8Array(32)));
   const { data: issued, error } = await service.rpc("issue_leaderboard_browser_handoff", {
-    p_user_id: user.id, p_session_id: sessionId, p_code_hash: await codeHash(code),
+    p_user_id: user.id, p_session_id: sessionId, p_code_hash: await sha256Hex(code),
   });
   if (error) {
     console.error("Could not issue leaderboard browser handoff", { code: error.code });
@@ -104,21 +104,29 @@ async function redeemHandoff(
     return Response.json({ error: "The Hecate account changed. Open the leaderboard again from Hecate." }, { status: 403, headers });
   }
 
-  const { data: activeRecovery, error: recoveryError } = await service.rpc(
-    "has_active_leaderboard_browser_recovery_link", { p_user_id: expectedUserId },
+  const { data: signInState, error: stateError } = await service.rpc(
+    "get_leaderboard_browser_sign_in_state", { p_user_id: expectedUserId },
   );
-  if (recoveryError || typeof activeRecovery !== "boolean") {
-    return unavailableHandoff("check recovery", recoveryError?.code ?? "invalid_response", headers);
+  if (stateError) return unavailableHandoff("check pending sign-in", stateError.code, headers);
+  if (signInState === "blocked") {
+    return Response.json({ error: "There is a pending authentication link for this account." }, { status: 409, headers });
   }
-  if (activeRecovery) {
-    return Response.json({ error: "There is an active sign-in or password reset link for this account." }, { status: 409, headers });
+  if (signInState !== "ready") {
+    return unavailableHandoff("check pending sign-in", "invalid_state", headers);
   }
 
   const { data: link, error: linkError } = await service.auth.admin.generateLink({ type: "magiclink", email });
   if (linkError || link.user.id !== expectedUserId) {
     return unavailableHandoff("generate sign-in link", linkError?.code ?? "unexpected_user", headers);
   }
-  return Response.json({ tokenHash: link.properties.hashed_token }, { headers });
+  const tokenHash = link.properties.hashed_token;
+  const { data: remembered, error: rememberError } = await service.rpc("remember_leaderboard_browser_sign_in", {
+    p_user_id: expectedUserId, p_token_fingerprint: await sha256Hex(tokenHash),
+  });
+  if (rememberError || remembered !== true) {
+    return unavailableHandoff("remember sign-in link", rememberError?.code ?? "link_changed", headers);
+  }
+  return Response.json({ tokenHash }, { headers });
 }
 
 async function handleBrowserHandoff(request: Request, service: SupabaseClient, headers: Headers): Promise<Response> {
@@ -133,12 +141,12 @@ async function handleBrowserHandoff(request: Request, service: SupabaseClient, h
       typeof body.code !== "string" || !codePattern.test(body.code)) {
     return Response.json({ error: "Invalid browser sign-in code." }, { status: 400, headers });
   }
-  if (request.method === "PATCH") return await previewHandoff(await codeHash(body.code), service, headers);
+  if (request.method === "PATCH") return await previewHandoff(await sha256Hex(body.code), service, headers);
   if (!("userId" in body) || typeof body.userId !== "string" || !uuidPattern.test(body.userId) ||
       !("email" in body) || typeof body.email !== "string" || !body.email || body.email.length > 254) {
     return Response.json({ error: "Confirm the Hecate account before signing in." }, { status: 400, headers });
   }
-  return await redeemHandoff(await codeHash(body.code), body.userId, body.email, service, headers);
+  return await redeemHandoff(await sha256Hex(body.code), body.userId, body.email, service, headers);
 }
 
 Deno.serve(async (request: Request): Promise<Response> => {

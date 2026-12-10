@@ -797,7 +797,7 @@
   "Continue as a guest": "Continuar como convidado",
   "Could not sign out in this browser. Try again.": "Não foi possível terminar a sessão neste navegador. Tenta novamente.",
   "Could not open the leaderboard with your Hecate account.": "Não foi possível abrir a classificação com a tua conta Hecate.",
-  "You have an active sign-in or password reset link. Use that link or sign in directly in the browser.": "Tens uma ligação ativa para iniciar sessão ou repor a palavra-passe. Usa essa ligação ou inicia sessão diretamente no navegador.",
+  "You have a pending account link. Use it or sign in directly in the browser.": "Tens uma ligação de conta pendente. Usa-a ou inicia sessão diretamente no navegador.",
   "Could not open the leaderboard. Try again.": "Não foi possível abrir a classificação. Tenta novamente.",
   "The live leaderboard is temporarily unavailable.": "A classificação em direto está temporariamente indisponível.",
   "This city could not be loaded. Try again.": "Não foi possível carregar esta cidade. Tenta novamente.",

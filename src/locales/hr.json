@@ -797,7 +797,7 @@
   "Continue as a guest": "Nastavi kao gost",
   "Could not sign out in this browser. Try again.": "Odjava u ovom pregledniku nije uspjela. Pokušaj ponovno.",
   "Could not open the leaderboard with your Hecate account.": "Ljestvicu nije moguće otvoriti s tvojim Hecate računom.",
-  "You have an active sign-in or password reset link. Use that link or sign in directly in the browser.": "Imaš aktivnu poveznicu za prijavu ili ponovno postavljanje lozinke. Upotrijebi tu poveznicu ili se prijavi izravno u pregledniku.",
+  "You have a pending account link. Use it or sign in directly in the browser.": "Imaš poveznicu za račun koju još nisi iskoristio/la. Upotrijebi je ili se prijavi izravno u pregledniku.",
   "Could not open the leaderboard. Try again.": "Ljestvicu nije moguće otvoriti. Pokušaj ponovno.",
   "The live leaderboard is temporarily unavailable.": "Ljestvica uživo privremeno nije dostupna.",
   "This city could not be loaded. Try again.": "Nije moguće učitati ovaj grad. Pokušaj ponovno.",
