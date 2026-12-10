@@ -726,7 +726,7 @@ function LeaderboardAccountPanel({
   );
 }
 
-export function WebLeaderboard() {
+export function WebLeaderboard({ openRanking }: { openRanking: boolean }) {
   useAppTranslation();
   const [languageSheetOpen, setLanguageSheetOpen] = useState(false);
   const [cityGroups, setCityGroups] = useState<LeaderboardCitySummary[]>([]);
@@ -745,7 +745,8 @@ export function WebLeaderboard() {
   const [showingMoreCities, setShowingMoreCities] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [panelOpen, setPanelOpen] = useState(() => new URLSearchParams(window.location.search).get("join") === "1");
+  const [panelOpenOverride, setPanelOpen] = useState<boolean | null>(null);
+  const panelOpen = panelOpenOverride ?? openRanking;
   const [rankingToast, setRankingToast] = useState("");
   const [user, setUser] = useState<User | null>(null);
   const [myProfile, setMyProfile] = useState<LeaderboardProfile | null>(null);

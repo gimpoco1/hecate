@@ -6,8 +6,7 @@ import { AppleSignIn, parseAppleSignInCredential } from "./appleSignIn";
 import { GoogleSignIn } from "./googleSignIn";
 import { errorDiagnostic } from "./diagnostics";
 import { supabase } from "./storage";
-import { completeLeaderboardBrowserSignIn, LEADERBOARD_HANDOFF_FRAGMENT } from "./leaderboardBrowserAuth";
-import { isLeaderboardPath } from "./routes";
+import { completeLeaderboardBrowserSignIn, isLeaderboardBrowserHandoff, type ChooseLeaderboardBrowserAccount } from "./leaderboardBrowserAuth";
 
 const NATIVE_AUTH_CALLBACK = "https://hecate-explore.vercel.app/auth/callback";
 const IOS_GOOGLE_CALLBACK = "com.gimpoco.hecate.auth://callback";
@@ -135,10 +134,10 @@ async function exchangeAuthCode(code: string): Promise<void> {
   if (error) throw new Error(t("Sign-in expired or was opened outside the app or browser that started it. Please start sign-in again from Hecate."));
 }
 
-export async function initializeWebAuth(): Promise<void> {
+export async function initializeWebAuth(chooseLeaderboardAccount: ChooseLeaderboardBrowserAccount): Promise<void> {
   if (Capacitor.isNativePlatform()) return;
-  if (isLeaderboardPath(window.location.pathname) && window.location.hash.startsWith(LEADERBOARD_HANDOFF_FRAGMENT)) {
-    await completeLeaderboardBrowserSignIn();
+  if (isLeaderboardBrowserHandoff(window.location)) {
+    await completeLeaderboardBrowserSignIn(chooseLeaderboardAccount);
     return;
   }
   if (!["/auth/callback", "/auth/web-callback"].includes(window.location.pathname)) return;

@@ -108,7 +108,7 @@ import { AchievementCelebration } from "./components/AchievementCelebration";
 import { AccountLoadingScreen } from "./components/AccountLoadingScreen";
 import { FavoritePlaceEditor } from "./components/FavoritePlaceEditor";
 import { MapLeaderboardButton } from "./components/MapLeaderboardButton";
-import { openPublicLeaderboard, type LeaderboardDestination } from "./leaderboardBrowser";
+import { openLeaderboardWithSession, openPublicLeaderboard, type LeaderboardDestination } from "./leaderboardBrowser";
 import {
   CityMilestones,
   type CityMilestoneProgress,
@@ -898,12 +898,20 @@ export default function App() {
   trackingStateRef.current = tracking;
   const [zoom, setZoom] = useState(initialLocation ? 14 : 1.35);
   const [syncOpen, setSyncOpen] = useState(false);
-  const [leaderboardOpenError, setLeaderboardOpenError] = useState(false);
+  const [leaderboardOpenError, setLeaderboardOpenError] = useState<LeaderboardDestination | "public" | null>(null);
   const openLeaderboard = (destination: LeaderboardDestination): void => {
-    setLeaderboardOpenError(false);
-    void openPublicLeaderboard(destination).catch(error => {
+    setLeaderboardOpenError(null);
+    void openLeaderboardWithSession(destination).catch(error => {
       console.error("Could not open the leaderboard in a browser", { destination, error: errorDiagnostic(error) });
-      setLeaderboardOpenError(true);
+      setLeaderboardOpenError(destination);
+    });
+  };
+  const openPublicBoard = (destination: LeaderboardDestination): void => {
+    setLeaderboardOpenError(null);
+    const board = destination.view === "board" ? destination : { view: "board", cityName: null } as const;
+    void openPublicLeaderboard(board).catch(error => {
+      console.error("Could not open the public leaderboard in a browser", { destination, error: errorDiagnostic(error) });
+      setLeaderboardOpenError("public");
     });
   };
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -5816,8 +5824,15 @@ export default function App() {
         {leaderboardOpenError && (
           <aside className="account-toast account-toast--error app-error-toast" role="alert">
             <span className="account-toast__mark" aria-hidden="true"><InfoIcon size={18} /></span>
-            <span className="account-toast__message">{t("Could not open the leaderboard. Try again.")}</span>
-            <button type="button" className="app-error-toast__dismiss" aria-label={t("Close")} onClick={() => setLeaderboardOpenError(false)}>
+            <div className="account-toast__message">
+              <p>{t(leaderboardOpenError === "public" ? "Could not open the leaderboard. Try again." : "Could not open the leaderboard with your Hecate account.")}</p>
+              {leaderboardOpenError !== "public" && (
+                <button type="button" className="app-error-toast__action" data-testid="open-public-leaderboard" onClick={() => openPublicBoard(leaderboardOpenError)}>
+                  {t("Open the public leaderboard")}
+                </button>
+              )}
+            </div>
+            <button type="button" className="app-error-toast__dismiss" aria-label={t("Close")} onClick={() => setLeaderboardOpenError(null)}>
               <XIcon size={18} />
             </button>
           </aside>

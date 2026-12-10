@@ -1,3 +1,5 @@
+export const LEADERBOARD_HANDOFF_PATH = "/auth/leaderboard-browser";
+
 export function isLeaderboardPath(pathname: string) {
   return (pathname.replace(/\/+$/, "") || "/") === "/leaderboard";
 }

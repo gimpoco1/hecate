@@ -60,10 +60,71 @@ async function issueHandoff(request: Request, auth: SupabaseClient, service: Sup
   return Response.json({ code }, { headers });
 }
 
-async function redeemHandoff(request: Request, service: SupabaseClient, headers: Headers): Promise<Response> {
+function invalidHandoff(headers: Headers): Response {
+  return Response.json({ error: "This browser sign-in code has expired or was used already." }, { status: 401, headers });
+}
+
+function unavailableHandoff(operation: string, code: string, headers: Headers): Response {
+  console.error("Leaderboard browser handoff failed", { operation, code });
+  return Response.json({ error: "The sign-in handoff is unavailable. Try again from Hecate." }, { status: 502, headers });
+}
+
+async function previewHandoff(hash: string, service: SupabaseClient, headers: Headers): Promise<Response> {
+  const { data: userId, error } = await service.rpc("preview_leaderboard_browser_handoff", { p_code_hash: hash });
+  if (error) return unavailableHandoff("preview", error.code, headers);
+  if (typeof userId !== "string" || !uuidPattern.test(userId)) return invalidHandoff(headers);
+
+  const { data: { user }, error: userError } = await service.auth.admin.getUserById(userId);
+  const email = user && transferableEmail(user);
+  if (userError || !email) {
+    return Response.json({ error: "Sign in directly in the browser to use this account." }, { status: 403, headers });
+  }
+  const metadataName = user.user_metadata.full_name || user.user_metadata.name;
+  const name = typeof metadataName === "string" ? metadataName.trim().slice(0, 100) || null : null;
+  const photo = user.user_metadata.avatar_url || user.user_metadata.picture;
+  const avatarUrl = typeof photo === "string" && photo.length <= 2048 &&
+      photo.startsWith("https://lh3.googleusercontent.com/") ? photo : null;
+  return Response.json({ userId, email, name, avatarUrl }, { headers });
+}
+
+async function redeemHandoff(
+  hash: string,
+  expectedUserId: string,
+  expectedEmail: string,
+  service: SupabaseClient,
+  headers: Headers,
+): Promise<Response> {
+  const { data: userId, error } = await service.rpc("consume_leaderboard_browser_handoff", { p_code_hash: hash });
+  if (error) return unavailableHandoff("consume", error.code, headers);
+  if (userId !== expectedUserId) return invalidHandoff(headers);
+
+  const { data: { user }, error: userError } = await service.auth.admin.getUserById(expectedUserId);
+  const email = user && transferableEmail(user);
+  if (userError || email !== expectedEmail) {
+    return Response.json({ error: "The Hecate account changed. Open the leaderboard again from Hecate." }, { status: 403, headers });
+  }
+
+  const { data: activeRecovery, error: recoveryError } = await service.rpc(
+    "has_active_leaderboard_browser_recovery_link", { p_user_id: expectedUserId },
+  );
+  if (recoveryError || typeof activeRecovery !== "boolean") {
+    return unavailableHandoff("check recovery", recoveryError?.code ?? "invalid_response", headers);
+  }
+  if (activeRecovery) {
+    return Response.json({ error: "There is an active sign-in or password reset link for this account." }, { status: 409, headers });
+  }
+
+  const { data: link, error: linkError } = await service.auth.admin.generateLink({ type: "magiclink", email });
+  if (linkError || link.user.id !== expectedUserId) {
+    return unavailableHandoff("generate sign-in link", linkError?.code ?? "unexpected_user", headers);
+  }
+  return Response.json({ tokenHash: link.properties.hashed_token }, { headers });
+}
+
+async function handleBrowserHandoff(request: Request, service: SupabaseClient, headers: Headers): Promise<Response> {
   let body: unknown;
   try {
-    body = await readJson(request, 300);
+    body = await readJson(request, 1024);
   } catch (error) {
     if (!(error instanceof TypeError || error instanceof SyntaxError || error instanceof PayloadTooLargeError)) throw error;
     return Response.json({ error: "Invalid browser sign-in request." }, { status: error instanceof PayloadTooLargeError ? 413 : 400, headers });
@@ -72,41 +133,20 @@ async function redeemHandoff(request: Request, service: SupabaseClient, headers:
       typeof body.code !== "string" || !codePattern.test(body.code)) {
     return Response.json({ error: "Invalid browser sign-in code." }, { status: 400, headers });
   }
-  const { data: userId, error: consumeError } = await service.rpc("consume_leaderboard_browser_handoff", {
-    p_code_hash: await codeHash(body.code),
-  });
-  if (consumeError) {
-    console.error("Could not consume leaderboard browser handoff", { code: consumeError.code });
-    return Response.json({ error: "The sign-in handoff is unavailable. Try again from Hecate." }, { status: 502, headers });
+  if (request.method === "PATCH") return await previewHandoff(await codeHash(body.code), service, headers);
+  if (!("userId" in body) || typeof body.userId !== "string" || !uuidPattern.test(body.userId) ||
+      !("email" in body) || typeof body.email !== "string" || !body.email || body.email.length > 254) {
+    return Response.json({ error: "Confirm the Hecate account before signing in." }, { status: 400, headers });
   }
-  if (typeof userId !== "string" || !uuidPattern.test(userId)) {
-    return Response.json({ error: "This browser sign-in code has expired or was used already." }, { status: 401, headers });
-  }
-
-  // The browser's claim only suppresses issuance. It never grants access.
-  if ("signedInUserId" in body && body.signedInUserId === userId) {
-    return Response.json({ userId, tokenHash: null }, { headers });
-  }
-
-  const { data: { user }, error: userError } = await service.auth.admin.getUserById(userId);
-  const email = user && transferableEmail(user);
-  if (userError || !email) {
-    return Response.json({ error: "Sign in directly in the browser to use this account." }, { status: 403, headers });
-  }
-  const { data: link, error: linkError } = await service.auth.admin.generateLink({ type: "magiclink", email });
-  if (linkError || link.user.id !== userId) {
-    console.error("Could not generate leaderboard browser sign-in", { code: linkError?.code });
-    return Response.json({ error: "Could not start browser sign-in. Try again from Hecate." }, { status: 502, headers });
-  }
-  return Response.json({ userId, tokenHash: link.properties.hashed_token }, { headers });
+  return await redeemHandoff(await codeHash(body.code), body.userId, body.email, service, headers);
 }
 
 Deno.serve(async (request: Request): Promise<Response> => {
   const headers = new Headers({ Vary: "Origin", "Cache-Control": "no-store" });
   const origin = request.headers.get("origin");
   const method = request.method === "OPTIONS" ? request.headers.get("access-control-request-method") : request.method;
-  if (method !== "POST" && method !== "PUT") {
-    return Response.json({ error: "POST or PUT required." }, { status: 405, headers });
+  if (method !== "POST" && method !== "PATCH" && method !== "PUT") {
+    return Response.json({ error: "POST, PATCH or PUT required." }, { status: 405, headers });
   }
   if (!origin || (method === "POST" ? !appOrigins.has(origin) : origin !== browserOrigin)) {
     return Response.json({ error: "Origin is not allowed." }, { status: 403, headers });
@@ -122,7 +162,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     const auth = createClient(url, environment("SUPABASE_ANON_KEY"), options);
     const service = createClient(url, environment("SUPABASE_SERVICE_ROLE_KEY"), options);
     return method === "POST" ? await issueHandoff(request, auth, service, headers) :
-      await redeemHandoff(request, service, headers);
+      await handleBrowserHandoff(request, service, headers);
   } catch (error) {
     console.error("Leaderboard browser sign-in failed", { type: error instanceof Error ? error.name : "Unknown" });
     return Response.json({ error: "Browser sign-in is unavailable. Try again from Hecate." }, { status: 502, headers });
