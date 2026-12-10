@@ -6,9 +6,33 @@ import { AppleSignIn, parseAppleSignInCredential } from "./appleSignIn";
 import { GoogleSignIn } from "./googleSignIn";
 import { errorDiagnostic } from "./diagnostics";
 import { supabase } from "./storage";
+import { completeLeaderboardBrowserSignIn, isLeaderboardBrowserHandoff, type ChooseLeaderboardBrowserAccount } from "./leaderboardBrowserAuth";
+import { isLeaderboardPath, leaderboardCitySlugFromHash } from "./routes";
 
 const NATIVE_AUTH_CALLBACK = "https://hecate-explore.vercel.app/auth/callback";
 const IOS_GOOGLE_CALLBACK = "com.gimpoco.hecate.auth://callback";
+const LEADERBOARD_OAUTH_RETURN = "hecate:leaderboard-oauth-return";
+const LEADERBOARD_OAUTH_RETURN_MAX_AGE_MS = 15 * 60 * 1000;
+
+function rememberLeaderboardOAuthReturn(): void {
+  if (!isLeaderboardPath(window.location.pathname)) {
+    window.sessionStorage.removeItem(LEADERBOARD_OAUTH_RETURN);
+    return;
+  }
+  const city = leaderboardCitySlugFromHash(window.location.hash);
+  const destination = new URLSearchParams({ startedAt: String(Date.now()) });
+  if (city) destination.set("city", city);
+  window.sessionStorage.setItem(LEADERBOARD_OAUTH_RETURN, destination.toString());
+}
+
+function takeLeaderboardOAuthReturn(): string {
+  const saved = new URLSearchParams(window.sessionStorage.getItem(LEADERBOARD_OAUTH_RETURN) ?? "");
+  window.sessionStorage.removeItem(LEADERBOARD_OAUTH_RETURN);
+  const age = Date.now() - Number(saved.get("startedAt"));
+  if (!Number.isFinite(age) || age < 0 || age > LEADERBOARD_OAUTH_RETURN_MAX_AGE_MS) return "/leaderboard";
+  const city = saved.get("city");
+  return "/leaderboard?join=1" + (city ? `#${encodeURIComponent(city)}` : "");
+}
 
 export function authRedirectUrl(): string {
   return Capacitor.isNativePlatform()
@@ -100,7 +124,10 @@ export async function signInWithGoogle(): Promise<void> {
     const result = await GoogleSignIn.signIn({ url: data.url });
     await exchangeAuthCode(googleSessionCallbackCode(result.callbackURL));
   } else if (Capacitor.isNativePlatform()) await googleAuthBrowser.open(data.url);
-  else window.location.assign(data.url);
+  else {
+    rememberLeaderboardOAuthReturn();
+    window.location.assign(data.url);
+  }
 }
 
 export async function signInWithApple(): Promise<void> {
@@ -133,13 +160,17 @@ async function exchangeAuthCode(code: string): Promise<void> {
   if (error) throw new Error(t("Sign-in expired or was opened outside the app or browser that started it. Please start sign-in again from Hecate."));
 }
 
-export async function initializeWebAuth(): Promise<void> {
+export async function initializeWebAuth(chooseLeaderboardAccount: ChooseLeaderboardBrowserAccount): Promise<void> {
   if (Capacitor.isNativePlatform()) return;
+  if (isLeaderboardBrowserHandoff(window.location)) {
+    await completeLeaderboardBrowserSignIn(chooseLeaderboardAccount);
+    return;
+  }
   if (!["/auth/callback", "/auth/web-callback"].includes(window.location.pathname)) return;
   const url = window.location.href;
   const nativeCallback = window.location.pathname === "/auth/callback";
   // Remove the one-time code even when exchange fails so it cannot linger in history.
-  window.history.replaceState(null, "", "/leaderboard");
+  window.history.replaceState(null, "", nativeCallback ? "/leaderboard" : takeLeaderboardOAuthReturn());
   if (nativeCallback) throw new Error(t("This sign-in link belongs to the Hecate app. Return to Hecate and start sign-in again."));
   await handleAuthCallback(url);
 }

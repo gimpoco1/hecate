@@ -2,11 +2,13 @@ import i18n from "i18next";
 import { Onboarding } from "./components/Onboarding";
 import { t } from "./i18n";
 import { errorDiagnostic } from "./diagnostics";
-import { lazy, StrictMode, Suspense } from "react";
+import { lazy, StrictMode, Suspense, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Capacitor } from "@capacitor/core";
 import { initializeNativeAuthLinks, initializeWebAuth, isSignInCancellation } from "./auth";
 import { isLeaderboardPath, shouldRedirectBrowserToLeaderboard } from "./routes";
+import { isLeaderboardBrowserHandoff, type ChooseLeaderboardBrowserAccount } from "./leaderboardBrowserAuth";
+import { LeaderboardAccountChooser } from "./components/LeaderboardAccountChooser";
 import "./styles.css";
 import { initializeAppearance } from "./appearance";
 import { preloadMapStyle } from "./mapStyle";
@@ -23,13 +25,13 @@ if (redirectingBrowser) {
   window.location.replace(`/leaderboard${window.location.search}${window.location.hash}`);
 }
 
+const browserHandoff = !nativePlatform && isLeaderboardBrowserHandoff(window.location);
 const leaderboardRoute = !nativePlatform && (
-  redirectingBrowser || isLeaderboardPath(window.location.pathname) ||
+  redirectingBrowser || browserHandoff || isLeaderboardPath(window.location.pathname) ||
   window.location.pathname === "/auth/callback" || window.location.pathname === "/auth/web-callback"
 );
-const RootExperience = leaderboardRoute
-  ? lazy(() => import("./components/WebLeaderboard").then(module => ({ default: module.WebLeaderboard })))
-  : lazy(() => import("./App"));
+const WebLeaderboard = lazy(() => import("./components/WebLeaderboard").then(module => ({ default: module.WebLeaderboard })));
+const App = lazy(() => import("./App"));
 
 if (!leaderboardRoute) void preloadMapStyle().catch(() => undefined);
 
@@ -42,23 +44,45 @@ function translateDocument(): void {
 translateDocument();
 i18n.on("languageChanged", translateDocument);
 
-function renderExperience(): void {
-  createRoot(document.getElementById("root")!).render(<StrictMode><Suspense fallback={null}>{leaderboardRoute ? <RootExperience /> : <Onboarding><RootExperience /></Onboarding>}</Suspense></StrictMode>);
+const root = createRoot(document.getElementById("root")!);
+
+function renderLeaderboard(chooser: ReactNode): void {
+  const openRanking = !chooser && new URLSearchParams(window.location.search).get("join") === "1";
+  root.render(
+    <StrictMode>
+      <Suspense fallback={null}><WebLeaderboard openRanking={openRanking} /></Suspense>
+      {chooser}
+    </StrictMode>,
+  );
 }
 
-void initializeWebAuth().then(renderExperience).catch((error: Error) => {
+function renderExperience(): void {
+  if (leaderboardRoute) {
+    renderLeaderboard(null);
+    return;
+  }
+  root.render(<StrictMode><Suspense fallback={null}><Onboarding><App /></Onboarding></Suspense></StrictMode>);
+}
+
+const chooseLeaderboardAccount: ChooseLeaderboardBrowserAccount = account =>
+  new Promise(resolve => renderLeaderboard(<LeaderboardAccountChooser account={account} onChoose={resolve} />));
+
+void initializeWebAuth(chooseLeaderboardAccount).then(renderExperience).catch((error: Error) => {
   if (isSignInCancellation(error)) {
     renderExperience();
     return;
   }
-  const message = document.createElement("p");
-  message.setAttribute("role", "alert");
-  message.textContent = error.message;
-  const retry = document.createElement("a");
-  retry.href = "/leaderboard";
-  retry.dataset.testid = "auth-retry";
-  retry.textContent = t("Return to Hecate and try again");
-  document.getElementById("root")!.replaceChildren(message, retry);
+  const retryUrl = browserHandoff ? `/leaderboard${window.location.hash}` : "/leaderboard";
+  root.render(
+    <main className="leaderboard-page">
+      <section className="leaderboard-auth-card">
+        <p role="alert">{error.message}</p>
+        <a className="leaderboard-primary-button" href={retryUrl} data-testid="auth-retry">
+          {browserHandoff ? t("Open the public leaderboard") : t("Return to Hecate and try again")}
+        </a>
+      </section>
+    </main>,
+  );
 });
 void initializeNativeAuthLinks().catch((error: Error) => {
   console.error("Could not initialize native authentication", { error: errorDiagnostic(error) });

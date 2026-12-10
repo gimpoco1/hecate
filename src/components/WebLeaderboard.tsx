@@ -1,5 +1,3 @@
-import { App as CapacitorApp } from "@capacitor/app";
-import { Capacitor } from "@capacitor/core";
 import { errorDiagnostic } from "../diagnostics";
 import { observeAuthSession } from "../authSession";
 import { formatNumber, t, useAppTranslation, setLanguagePreference } from "../i18n";
@@ -22,7 +20,6 @@ import {
   leaderboardCitySlugFromHash,
 } from "../routes";
 import { earnedCityMilestones } from "../badges";
-import type { LeaderboardDestination } from "../leaderboardBrowser";
 import { AchievementArtwork } from "./AchievementArtwork";
 import { AchievementCard } from "./AchievementCard";
 import { CityLevelStars } from "./CityLevelStars";
@@ -114,7 +111,6 @@ function ExplorerProfilePanel({
       >
         <button
           className="leaderboard-panel__close"
-          data-swipe-back
           type="button"
           onClick={onClose}
           aria-label={t("Close explorer profile")}
@@ -207,7 +203,6 @@ type AccountPanelProps = {
   profileLoaded: boolean;
   profileLoadFailed: boolean;
   onProfileRetry: () => void;
-  authPending: boolean;
   publishedEntry: LeaderboardEntry | null;
   onClose: () => void;
   onPublished: () => Promise<void>;
@@ -223,7 +218,6 @@ function LeaderboardAccountPanel({
   profileLoaded,
   profileLoadFailed,
   onProfileRetry,
-  authPending,
   publishedEntry,
   onClose,
   onPublished,
@@ -505,7 +499,6 @@ function LeaderboardAccountPanel({
           <h2 id="leaderboard-panel-title">{t("Leaderboard sharing")}</h2>
           <button
             className="leaderboard-panel__close"
-            data-swipe-back
             type="button"
             onClick={onClose}
             aria-label={t("Close")}
@@ -530,8 +523,6 @@ function LeaderboardAccountPanel({
           </div>
           {!isSyncConfigured ? (
             <div className="leaderboard-message leaderboard-message--error">{t("Account sync is not configured for this build.")}</div>
-          ) : authPending ? (
-            <p className="leaderboard-message" role="status">{t("Loading your public profile…")}</p>
           ) : !user ? (
             <div className="auth-panel">
               <AuthEntry disabled={pending} onPendingChange={setPending}>
@@ -735,12 +726,7 @@ function LeaderboardAccountPanel({
   );
 }
 
-type NativeLeaderboardPresentation = {
-  destination: LeaderboardDestination;
-  onClose: () => void;
-};
-
-export function WebLeaderboard({ nativePresentation }: { nativePresentation?: NativeLeaderboardPresentation }) {
+export function WebLeaderboard({ openRanking }: { openRanking: boolean }) {
   useAppTranslation();
   const [languageSheetOpen, setLanguageSheetOpen] = useState(false);
   const [cityGroups, setCityGroups] = useState<LeaderboardCitySummary[]>([]);
@@ -752,21 +738,17 @@ export function WebLeaderboard({ nativePresentation }: { nativePresentation?: Na
   const [pagePending, setPagePending] = useState(false);
   const refreshPending = useRef(false);
   const cityPageCount = useRef(1);
-  const [focusedCitySlug, setFocusedCitySlug] = useState<string | null>(() => {
-    if (!nativePresentation) return leaderboardCitySlugFromHash(window.location.hash);
-    const destination = nativePresentation.destination;
-    return destination.view === "board" && destination.cityName ? leaderboardCitySlug(destination.cityName) : null;
-  });
+  const [focusedCitySlug, setFocusedCitySlug] = useState<string | null>(() =>
+    leaderboardCitySlugFromHash(window.location.hash),
+  );
   const [focusedEntryId, setFocusedEntryId] = useState<string | null>(null);
   const [showingMoreCities, setShowingMoreCities] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [panelOpen, setPanelOpen] = useState(() => nativePresentation
-    ? nativePresentation.destination.view === "ranking"
-    : new URLSearchParams(window.location.search).get("join") === "1");
+  const [panelOpenOverride, setPanelOpen] = useState<boolean | null>(null);
+  const panelOpen = panelOpenOverride ?? openRanking;
   const [rankingToast, setRankingToast] = useState("");
   const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(!supabase);
   const [myProfile, setMyProfile] = useState<LeaderboardProfile | null>(null);
   const [profileLoadedUserId, setProfileLoadedUserId] = useState<string | null>(
     null,
@@ -776,35 +758,11 @@ export function WebLeaderboard({ nativePresentation }: { nativePresentation?: Na
   const boardRef = useRef<HTMLElement | null>(null);
   const userIdRef = useRef<string | null>(null);
   userIdRef.current = user?.id ?? null;
-  const closeNative = nativePresentation?.onClose;
-  const nativeBackAction = useRef<() => void>(() => undefined);
-  nativeBackAction.current = () => {
-    if (languageSheetOpen) setLanguageSheetOpen(false);
-    else if (focusedEntryId) setFocusedEntryId(null);
-    else if (panelOpen) setPanelOpen(false);
-    else closeNative?.();
-  };
-
-  useEffect(() => {
-    if (!closeNative || Capacitor.getPlatform() !== "android") return;
-    let active = true;
-    const listener = CapacitorApp.addListener("backButton", () => {
-      if (active) nativeBackAction.current();
-    });
-    const reportError = (error: Error) => {
-      console.error("Could not manage native leaderboard back navigation", { error: errorDiagnostic(error) });
-    };
-    void listener.catch(reportError);
-    return () => {
-      active = false;
-      void listener.then(handle => handle.remove(), () => undefined).catch(reportError);
-    };
-  }, [closeNative]);
 
   const navigateToCity = (cityName: string | null): void => {
     setShowingMoreCities(false);
     const hash = leaderboardCityHash(cityName);
-    if (!closeNative && window.location.hash !== hash) {
+    if (window.location.hash !== hash) {
       window.history.pushState(
         null,
         "",
@@ -815,7 +773,6 @@ export function WebLeaderboard({ nativePresentation }: { nativePresentation?: Na
   };
 
   useEffect(() => {
-    if (closeNative) return;
     const syncCityFromUrl = (): void => {
       setShowingMoreCities(false);
       setFocusedCitySlug(leaderboardCitySlugFromHash(window.location.hash));
@@ -826,7 +783,7 @@ export function WebLeaderboard({ nativePresentation }: { nativePresentation?: Na
       window.removeEventListener("popstate", syncCityFromUrl);
       window.removeEventListener("hashchange", syncCityFromUrl);
     };
-  }, [closeNative]);
+  }, []);
 
   const refresh = async () => {
     if (refreshPending.current) return;
@@ -945,7 +902,7 @@ export function WebLeaderboard({ nativePresentation }: { nativePresentation?: Na
   useEffect(() => {
     if (!supabase) return;
     return observeAuthSession(supabase, (session, event) => {
-      if (!closeNative && event === "SIGNED_OUT") {
+      if (event === "SIGNED_OUT") {
         setAppearancePreference("system");
         void setLanguagePreference("system").catch((error: Error) => {
           console.error("Could not reset language after sign-out", { error });
@@ -953,12 +910,11 @@ export function WebLeaderboard({ nativePresentation }: { nativePresentation?: Na
         });
       }
       setUser(session?.user ?? null);
-      setAuthReady(true);
     }, (error) => {
       console.error("Could not read account session", { error: errorDiagnostic(error) });
       setLoadError(error.message);
     });
-  }, [closeNative]);
+  }, []);
 
   const sessionUserId = user?.id;
   useEffect(() => {
@@ -1046,27 +1002,19 @@ export function WebLeaderboard({ nativePresentation }: { nativePresentation?: Na
       )}
       <TopographyBackground />
       <header className="leaderboard-header">
-        {closeNative ? (
-          <button type="button" className="leaderboard-brand leaderboard-brand--back" data-testid="native-leaderboard-back"
-            aria-label={t("Back")} data-swipe-back onClick={closeNative}>
-            <span className="leaderboard-brand__mark"><ChevronIcon size={20} /></span>
-            <span className="leaderboard-brand__title">{t("Leaderboard")}</span>
-          </button>
-        ) : (
-          <a className="leaderboard-brand" href="/" aria-label={t("Hecate leaderboard home")}>
-            <span className="leaderboard-brand__mark"><HecateMark size={26} /></span>
-            <span className="leaderboard-brand__title">
-              {t("Hecate")}
-              <span className="leaderboard-brand__section">{t("Leaderboard")}</span>
-            </span>
-          </a>
-        )}
+        <a className="leaderboard-brand" href="/" aria-label={t("Hecate leaderboard home")}>
+          <span className="leaderboard-brand__mark"><HecateMark size={26} /></span>
+          <span className="leaderboard-brand__title">
+            {t("Hecate")}
+            <span className="leaderboard-brand__section">{t("Leaderboard")}</span>
+          </span>
+        </a>
         {languageSheetOpen && <LanguageSettings onBack={() => setLanguageSheetOpen(false)} onClose={() => setLanguageSheetOpen(false)} />}
         <nav aria-label={t("Leaderboard navigation")}>
           <LeaderboardLanguageButton onClick={() => setLanguageSheetOpen(true)} />
           <button type="button" className="leaderboard-account-button" data-testid="leaderboard-account-open" onClick={() => setPanelOpen(true)}>
             <UserIcon size={17} />
-            {myEntryId || (closeNative && user) ? t("My ranking") : t("Join the board")}
+            {myEntryId ? t("My ranking") : t("Join the board")}
           </button>
         </nav>
       </header>
@@ -1076,40 +1024,38 @@ export function WebLeaderboard({ nativePresentation }: { nativePresentation?: Na
           <span />  {t("Live leaderboard")} </div>
         <h1>{t("leaderboard.heroQuestion")}</h1>
         <p>{t("Every walk reveals a little more. See who has uncovered the most new ground and how your favorite cities compare.")}</p>
-        {!closeNative && (
-          <div
-            className="leaderboard-app-actions"
-            aria-label={t("Get or open Hecate")}
+        <div
+          className="leaderboard-app-actions"
+          aria-label={t("Get or open Hecate")}
+        >
+          <a
+            className="leaderboard-app-store-badge"
+            href={APP_STORE_URL}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={t("Download Hecate on the App Store")}
           >
-            <a
-              className="leaderboard-app-store-badge"
-              href={APP_STORE_URL}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={t("Download Hecate on the App Store")}
-            >
-              <img
-                src={APP_STORE_BADGE_URL}
-                alt={t("Download on the App Store")}
-                width="133"
-                height="44"
-              />
-            </a>
-            <a
-              className="leaderboard-open-app-badge"
-              href={APP_DEEP_LINK}
-              aria-label={t("Open Hecate app")}
-            >
-              <span aria-hidden="true">
-                <HecateMark size={22} />
-              </span>
-              <span>
-                <small>{t("OPEN IN")}</small>
-                <strong>{t("Hecate")}</strong>
-              </span>
-            </a>
-          </div>
-        )}
+            <img
+              src={APP_STORE_BADGE_URL}
+              alt={t("Download on the App Store")}
+              width="133"
+              height="44"
+            />
+          </a>
+          <a
+            className="leaderboard-open-app-badge"
+            href={APP_DEEP_LINK}
+            aria-label={t("Open Hecate app")}
+          >
+            <span aria-hidden="true">
+              <HecateMark size={22} />
+            </span>
+            <span>
+              <small>{t("OPEN IN")}</small>
+              <strong>{t("Hecate")}</strong>
+            </span>
+          </a>
+        </div>
       </section>
 
       <section
@@ -1303,10 +1249,7 @@ export function WebLeaderboard({ nativePresentation }: { nativePresentation?: Na
           >
             {remainingCities.map((group, index) => (
               <li key={group.cityId}>
-                <a href={leaderboardCityHash(group.cityName)} onClick={closeNative ? event => {
-                  event.preventDefault();
-                  navigateToCity(group.cityName);
-                } : undefined}>
+                <a href={leaderboardCityHash(group.cityName)}>
                   <span className="city-detail-list__rank">{index + 10}</span>
                   <strong>{group.cityName}</strong>
                   <span>
@@ -1374,15 +1317,13 @@ export function WebLeaderboard({ nativePresentation }: { nativePresentation?: Na
         </button>
       </section>
 
-      {!closeNative && (
-        <footer className="leaderboard-footer">
-          <span>{t("Hecate · Discover your world")}</span>
-          <nav>
-            <a href="/privacy-policy.html">{t("Privacy")}</a>
-            <a href="/support.html">{t("Support")}</a>
-          </nav>
-        </footer>
-      )}
+      <footer className="leaderboard-footer">
+        <span>{t("Hecate · Discover your world")}</span>
+        <nav>
+          <a href="/privacy-policy.html">{t("Privacy")}</a>
+          <a href="/support.html">{t("Support")}</a>
+        </nav>
+      </footer>
       <LeaderboardAccountPanel
         key={user?.id ?? "signed-out"}
         open={panelOpen}
@@ -1393,7 +1334,6 @@ export function WebLeaderboard({ nativePresentation }: { nativePresentation?: Na
         profileLoaded={profileLoaded}
         profileLoadFailed={!!sessionUserId && profileFailedUserId === sessionUserId}
         onProfileRetry={() => { if (sessionUserId) void loadAccountRanking(sessionUserId); }}
-        authPending={!!closeNative && !authReady}
         publishedEntry={myEntry?.entryId === myEntryId ? myEntry : null}
         onClose={() => setPanelOpen(false)}
         onPublished={refreshMine}

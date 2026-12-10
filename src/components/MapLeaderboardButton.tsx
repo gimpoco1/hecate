@@ -2,11 +2,11 @@ import { mdiAlertCircle } from "@mdi/js";
 import { useEffect, useState } from "react";
 import { errorDiagnostic } from "../diagnostics";
 import { formatNumber, t, useAppTranslation } from "../i18n";
-import { hasPublishedLeaderboardCities, LEADERBOARD_SNAPSHOT_CHANGED, loadLeaderboardCityName, loadLeaderboardCityRank, loadMyLeaderboardProfile } from "../leaderboard";
+import { hasPublishedLeaderboardCities, LEADERBOARD_SNAPSHOT_CHANGED, loadLeaderboardCityName, loadLeaderboardCityStanding, loadMyLeaderboardProfile } from "../leaderboard";
 import type { LeaderboardDestination } from "../leaderboardBrowser";
 import { LeaderboardIcon } from "./Icons";
 
-type MapLeaderboardStatus = { joined: boolean; hasPublishedCities: boolean; cityName: string | null; rank: number | null };
+type MapLeaderboardStatus = { joined: boolean; hasPublishedCities: boolean; cityShared: boolean; cityName: string | null; rank: number | null };
 
 async function loadMapLeaderboardStatus(cityId: string | null, signal: AbortSignal): Promise<MapLeaderboardStatus> {
   for (let attempt = 1; ; attempt++) {
@@ -15,10 +15,12 @@ async function loadMapLeaderboardStatus(cityId: string | null, signal: AbortSign
       const profile = await loadMyLeaderboardProfile();
       signal.throwIfAborted();
       const entryId = profile?.entryId ?? null;
-      const cityRank = entryId && cityId ? await loadLeaderboardCityRank(entryId, cityId, signal) : null;
-      const hasPublishedCities = cityRank !== null || Boolean(entryId && cityId && await hasPublishedLeaderboardCities(entryId, signal));
-      const cityName = cityRank?.cityName ?? (hasPublishedCities && cityId ? await loadLeaderboardCityName(cityId, signal) : null);
-      return { joined: entryId !== null, hasPublishedCities, cityName, rank: cityRank?.rank ?? null };
+      const cityStanding = entryId && cityId ? await loadLeaderboardCityStanding(entryId, cityId, signal) : null;
+      const rank = cityStanding?.rank ?? null;
+      const hasPublishedCities = rank !== null || Boolean(entryId && cityId && await hasPublishedLeaderboardCities(entryId, signal));
+      const cityName = rank !== null && cityStanding ? cityStanding.cityName :
+        hasPublishedCities && cityId ? await loadLeaderboardCityName(cityId, signal) : null;
+      return { joined: entryId !== null, hasPublishedCities, cityShared: cityStanding !== null, cityName, rank };
     } catch (error) {
       if (signal.aborted || attempt >= 2) throw error;
       console.warn("Retrying the map leaderboard lookup", { cityId, attempt, error: errorDiagnostic(error) });
@@ -27,9 +29,10 @@ async function loadMapLeaderboardStatus(cityId: string | null, signal: AbortSign
   }
 }
 
-export function MapLeaderboardButton({ userId, cityId, onOpen }: {
+export function MapLeaderboardButton({ userId, cityId, hasCityDiscoveries, onOpen }: {
   userId: string | null;
   cityId: string | null;
+  hasCityDiscoveries: boolean;
   onOpen: (destination: LeaderboardDestination) => void;
 }) {
   useAppTranslation();
@@ -69,7 +72,7 @@ export function MapLeaderboardButton({ userId, cityId, onOpen }: {
   const cityName = cityStatus?.cityName ?? null;
   const cityRank = cityStatus?.rank ?? null;
   const join = userId === null || currentStatus?.joined === false;
-  const unranked = cityStatus?.hasPublishedCities === true && cityRank === null;
+  const unranked = hasCityDiscoveries && cityStatus?.hasPublishedCities === true && !cityStatus.cityShared;
   const label = unranked ? t("Unranked in this city") : t("Leaderboard");
   const rank = cityRank === null ? "" : formatNumber(cityRank, 0);
 
@@ -79,7 +82,7 @@ export function MapLeaderboardButton({ userId, cityId, onOpen }: {
       className="map-leaderboard"
       data-testid="map-leaderboard-open"
       aria-label={rank && cityName ? t("You’re #{{rank}} in {{city}}. Open city leaderboard.", { rank, city: cityName }) : label}
-      onClick={() => onOpen(join ? { view: "ranking" } : { view: "board", cityName })}
+      onClick={() => onOpen(join || unranked ? { view: "ranking" } : { view: "board", cityName })}
     >
       <span className="map-leaderboard__mark" aria-hidden="true">
         <LeaderboardIcon size={16} />

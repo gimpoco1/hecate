@@ -3,3 +3,7 @@ verify_jwt = false
 
 [functions.publish-leaderboard]
 verify_jwt = true
+
+[functions.leaderboard-browser-auth]
+# POST checks the native user's JWT and session. PUT uses the one-time handoff code.
+verify_jwt = false
