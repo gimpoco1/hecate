@@ -6,6 +6,8 @@ import { AppleSignIn, parseAppleSignInCredential } from "./appleSignIn";
 import { GoogleSignIn } from "./googleSignIn";
 import { errorDiagnostic } from "./diagnostics";
 import { supabase } from "./storage";
+import { completeLeaderboardBrowserSignIn, LEADERBOARD_HANDOFF_FRAGMENT } from "./leaderboardBrowserAuth";
+import { isLeaderboardPath } from "./routes";
 
 const NATIVE_AUTH_CALLBACK = "https://hecate-explore.vercel.app/auth/callback";
 const IOS_GOOGLE_CALLBACK = "com.gimpoco.hecate.auth://callback";
@@ -135,6 +137,10 @@ async function exchangeAuthCode(code: string): Promise<void> {
 
 export async function initializeWebAuth(): Promise<void> {
   if (Capacitor.isNativePlatform()) return;
+  if (isLeaderboardPath(window.location.pathname) && window.location.hash.startsWith(LEADERBOARD_HANDOFF_FRAGMENT)) {
+    await completeLeaderboardBrowserSignIn();
+    return;
+  }
   if (!["/auth/callback", "/auth/web-callback"].includes(window.location.pathname)) return;
   const url = window.location.href;
   const nativeCallback = window.location.pathname === "/auth/callback";

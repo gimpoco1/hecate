@@ -36,9 +36,7 @@ import {
   INACTIVITY_REMINDER_DURATIONS,
 } from "./reminderDurations";
 import {
-  lazy,
   memo,
-  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -47,7 +45,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
 import { App as CapacitorApp } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import { ActionSheet, ActionSheetButtonStyle } from "@capacitor/action-sheet";
@@ -815,10 +812,6 @@ async function retryGpxImportOperation(
   throw lastError;
 }
 
-const NativeLeaderboard = lazy(() =>
-  import("./components/WebLeaderboard").then(module => ({ default: module.WebLeaderboard })),
-);
-
 export default function App() {
   useEdgeSwipeBack();
   useAppTranslation();
@@ -905,11 +898,13 @@ export default function App() {
   trackingStateRef.current = tracking;
   const [zoom, setZoom] = useState(initialLocation ? 14 : 1.35);
   const [syncOpen, setSyncOpen] = useState(false);
-  const [leaderboardDestination, setLeaderboardDestination] = useState<LeaderboardDestination | null>(null);
-  const closeLeaderboard = useCallback(() => setLeaderboardDestination(null), []);
+  const [leaderboardOpenError, setLeaderboardOpenError] = useState(false);
   const openLeaderboard = (destination: LeaderboardDestination): void => {
-    if (Capacitor.isNativePlatform()) setLeaderboardDestination(destination);
-    else openPublicLeaderboard(destination);
+    setLeaderboardOpenError(false);
+    void openPublicLeaderboard(destination).catch(error => {
+      console.error("Could not open the leaderboard in a browser", { destination, error: errorDiagnostic(error) });
+      setLeaderboardOpenError(true);
+    });
   };
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   useEffect(() => {
@@ -1457,6 +1452,8 @@ export default function App() {
   const currentCityDistance =
     isCityScale ? summaryCityProgress?.distance ?? null : discoveryDistance;
   const summaryCityPercentage = summaryCityProgress?.percentage ?? null;
+  const hasSummaryCityDiscoveries = summaryCityProgress !== null &&
+    (summaryCityProgress.distance > 0 || summaryCityProgress.percentage > 0);
   const discoveryLabel = accountUserId
     ? formatDiscoveryPercentage(
       summaryCityPercentage,
@@ -5408,7 +5405,7 @@ export default function App() {
     : (simulationPoint || locationIsCurrent) ? t("Center on my location") : t("Find my location");
 
   const tourVisible = tour.step !== "done" && authReady && !accountDataLoading &&
-    !leaderboardDestination && !syncOpen && !routePlannerOpen && !simulationRoute && !favoriteDraft &&
+    !syncOpen && !routePlannerOpen && !simulationRoute && !favoriteDraft &&
     !explorationSummary && !activeAchievementCelebration && !coverageInfoOpen &&
     !journeyHistoryOpen && !globalMilestonesOpen && !savedPlacesOpen &&
     !citiesOpen && !achievementsOpen && !feedbackOpen && !keepsake;
@@ -5432,7 +5429,6 @@ export default function App() {
           : undefined
       }
       aria-busy={accountDataLoading}
-      inert={leaderboardDestination !== null}
     >
       <AccountLoadingScreen visible={accountDataLoading} />
       <AnimatePresence>
@@ -5727,7 +5723,13 @@ export default function App() {
         </button>
         <div className="topbar-account">
           {isSyncConfigured && authReady && (
-            <MapLeaderboardButton key={accountUserId ?? "guest"} userId={accountUserId} cityId={summaryCity?.id ?? null} onOpen={openLeaderboard} />
+            <MapLeaderboardButton
+              key={accountUserId ?? "guest"}
+              userId={accountUserId}
+              cityId={summaryCity?.id ?? null}
+              hasCityDiscoveries={hasSummaryCityDiscoveries}
+              onOpen={openLeaderboard}
+            />
           )}
           <button
             className="avatar-button"
@@ -5809,6 +5811,15 @@ export default function App() {
               setJourneyStopMessage(null);
               setLocationErrorDismissed(true);
             }}><XIcon size={18} /></button>
+          </aside>
+        )}
+        {leaderboardOpenError && (
+          <aside className="account-toast account-toast--error app-error-toast" role="alert">
+            <span className="account-toast__mark" aria-hidden="true"><InfoIcon size={18} /></span>
+            <span className="account-toast__message">{t("Could not open the leaderboard. Try again.")}</span>
+            <button type="button" className="app-error-toast__dismiss" aria-label={t("Close")} onClick={() => setLeaderboardOpenError(false)}>
+              <XIcon size={18} />
+            </button>
           </aside>
         )}
         {journeySaveError && (
@@ -6462,18 +6473,6 @@ export default function App() {
             setAchievementCelebrations((current) => current.slice(1));
           }}
         />
-      )}
-      {leaderboardDestination && createPortal(
-        <div className="native-leaderboard" role="dialog" aria-modal="true" aria-label={t("Leaderboard")}>
-          <Suspense fallback={
-            <button type="button" className="native-leaderboard__loading" data-swipe-back onClick={closeLeaderboard}>
-              {t("Back")}
-            </button>
-          }>
-            <NativeLeaderboard nativePresentation={{ destination: leaderboardDestination, onClose: closeLeaderboard }} />
-          </Suspense>
-        </div>,
-        document.body,
       )}
     </main>
   );

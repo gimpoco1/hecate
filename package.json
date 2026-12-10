@@ -24,7 +24,7 @@
     "android:release": "node scripts/build-signed-android-release.mjs",
     "android:sync": "npm run build && npx cap sync android",
     "android:open": "npm run android:sync && npx cap open android",
-    "check:functions": "deno check --config supabase/functions/publish-leaderboard/deno.json supabase/functions/publish-leaderboard/index.ts && deno check --config supabase/functions/notify-feedback/deno.json supabase/functions/notify-feedback/index.ts && deno test supabase/functions/_shared/http_test.ts",
+    "check:functions": "deno check --config supabase/functions/leaderboard-browser-auth/deno.json supabase/functions/leaderboard-browser-auth/index.ts && deno check --config supabase/functions/publish-leaderboard/deno.json supabase/functions/publish-leaderboard/index.ts && deno check --config supabase/functions/notify-feedback/deno.json supabase/functions/notify-feedback/index.ts && deno test supabase/functions/_shared/http_test.ts",
     "check:translations": "node scripts/check-translations.mjs",
     "lint": "eslint . --fix",
     "lint:staged": "lint-staged",

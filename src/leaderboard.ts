@@ -247,7 +247,7 @@ function responseNumber(value: unknown): number {
   return value;
 }
 
-export type LeaderboardCityRank = { cityName: string; rank: number };
+type LeaderboardCityStanding = { cityName: string; rank: number | null };
 const MINIMUM_CITY_RANK_DISTANCE_KM = 0.0005;
 
 export async function hasPublishedLeaderboardCities(entryId: string, signal: AbortSignal): Promise<boolean> {
@@ -290,21 +290,27 @@ export async function loadLeaderboardCityName(cityId: string, signal: AbortSigna
   return city === null ? null : parseLeaderboardCityName(city.city_name);
 }
 
-export async function loadLeaderboardCityRank(entryId: string, cityId: string, signal: AbortSignal): Promise<LeaderboardCityRank | null> {
+export async function loadLeaderboardCityStanding(entryId: string, cityId: string, signal: AbortSignal): Promise<LeaderboardCityStanding | null> {
   if (!supabase) throw new Error(t("Hecate account sync is not configured"));
 
-  // Match the eligibility and tie-break order used by get_leaderboard_city_explorers.
+  // A published city can be shared even when it is ineligible for a rank.
   const { data: city, error: cityError } = await supabase.from("leaderboard_city_stats")
-    .select("city_name,leaderboard_entries!inner()")
+    .select("city_name,discovered_km,leaderboard_entries!inner(calculation_version)")
     .eq("entry_id", entryId)
     .eq("city_id", cityId)
-    .eq("leaderboard_entries.calculation_version", LEADERBOARD_CALCULATION_VERSION)
-    .gte("discovered_km", MINIMUM_CITY_RANK_DISTANCE_KM)
     .abortSignal(signal)
     .maybeSingle();
   if (cityError) throw cityError;
   if (city === null) return null;
   const cityName = parseLeaderboardCityName(city.city_name);
+  const discoveredKm = responseNumber(city.discovered_km);
+  const entry: unknown = city.leaderboard_entries;
+  if (!responseObject(entry) || typeof entry.calculation_version !== "number") {
+    throw new TypeError(t("The leaderboard returned an invalid explorer."));
+  }
+  if (entry.calculation_version !== LEADERBOARD_CALCULATION_VERSION || discoveredKm < MINIMUM_CITY_RANK_DISTANCE_KM) {
+    return { cityName, rank: null };
+  }
 
   // The API rounds serialized distances. Keep ordering on the server at full precision.
   const pageSize = 500;
@@ -323,7 +329,7 @@ export async function loadLeaderboardCityRank(entryId: string, cityId: string, s
     if (!Array.isArray(entries) || entries.some(entry => !responseObject(entry) || typeof entry.entry_id !== "string")) {
       throw new TypeError(t("The leaderboard returned an invalid explorer."));
     }
-    if (entries.length === 0) return null;
+    if (entries.length === 0) return { cityName, rank: null };
     const index = entries.findIndex(entry => entry.entry_id === entryId);
     if (index >= 0) return { cityName, rank: offset + index + 1 };
     offset += entries.length;

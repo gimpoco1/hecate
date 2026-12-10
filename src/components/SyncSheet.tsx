@@ -800,9 +800,7 @@ export function SyncSheet({
                     <div className="account-leaderboard-guide__body">
                       <p>{t("Your city rank is based on how far you’ve traveled while revealing new ground.")}</p>
                       <ol>
-                        <li>{Capacitor.isNativePlatform()
-                          ? t("Once your discoveries have synced, open the leaderboard above and choose “{{ranking}}”.", { ranking: t("My ranking") })
-                          : t("Once your discoveries have synced, open the leaderboard above. Choose “{{join}}” and sign in with the same Hecate account.", { join: t("Join the board") })}</li>
+                        <li>{t("Once your discoveries have synced, open the leaderboard above. If prompted to sign in, use the same Hecate account as in the app.")}</li>
                         <li>{t("Choose your public name and select the cities you want to share.")}</li>
                         <li>{t("Review what will be public, then choose “{{publish}}”.", { publish: t("Publish my ranking") })}</li>
                       </ol>

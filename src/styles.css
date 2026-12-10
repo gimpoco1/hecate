@@ -7288,29 +7288,3 @@ button {
 
 .achievement-card__rotate-icon { position: absolute; top: 12px; right: 12px; color: var(--theme-text-muted, #63716b); opacity: .7; pointer-events: none; }
 .achievement-card__back .achievement-card__rotate-icon { color: rgba(255, 255, 255, .85); }
-
-.native-leaderboard {
-  position: fixed;
-  inset: 0;
-  z-index: 110;
-  background: var(--theme-surface-warm, #f8f7f2);
-}
-.native-leaderboard .leaderboard-page {
-  padding-bottom: env(safe-area-inset-bottom);
-}
-.native-leaderboard .leaderboard-header {
-  padding-top: max(14px, env(safe-area-inset-top));
-}
-.leaderboard-brand--back,
-.native-leaderboard__loading {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-.leaderboard-brand--back .leaderboard-brand__mark svg {
-  transform: rotate(180deg);
-}
-.native-leaderboard__loading {
-  margin: max(20px, env(safe-area-inset-top)) 20px;
-}
