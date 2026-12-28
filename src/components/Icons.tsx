@@ -8,6 +8,7 @@ import {
   mdiCoffeeOutline,
   mdiTrashCanOutline,
   mdiLogout,
+  mdiLayersOutline,
   mdiMedalOutline,
   mdiPodium,
   mdiVideo2d,
@@ -35,6 +36,9 @@ const filledBase = (size = 20) => ({
   "aria-hidden": true,
 });
 
+export const LayersIcon = ({ size }: Pick<IconProps, "size">) => (
+  <svg {...filledBase(size)}><path d={mdiLayersOutline} /></svg>
+);
 export const CompassIcon = ({ size, strokeWidth }: IconProps) => (
   <svg {...base(size, strokeWidth)}>
     <circle cx="12" cy="12" r="9" />

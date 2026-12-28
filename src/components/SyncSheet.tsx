@@ -1568,6 +1568,13 @@ export function SyncSheet({
             <button type="button" className="account-feedback-button" data-testid="profile-feedback" onClick={onFeedbackOpen}>{t("Share feedback")}</button>
           </div>
         </section>}
+        {!user && isSyncConfigured && (
+          <button type="button" className="account-settings-link" data-testid="profile-leaderboard-open" onClick={onLeaderboardOpen}>
+            <span className="account-settings-link__mark" aria-hidden="true"><LeaderboardIcon size={18} /></span>
+            <span><strong>{t("Leaderboard")}</strong></span>
+            <ChevronIcon size={16} />
+          </button>
+        )}
         <button type="button" className="account-settings-link" data-testid="profile-tour" onClick={onTourOpen}>
           <span className="account-settings-link__mark" aria-hidden="true"><InfoIcon size={18} /></span>
           <span><strong>{t("Show me around")}</strong></span>

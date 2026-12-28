@@ -1,7 +1,7 @@
 import { useGuideMotion } from "../guideMotion";
-import { BellIcon, CompassIcon, LocateIcon, RouteIcon, SaveIcon } from "./Icons";
+import { LocateIcon } from "./Icons";
 
-export type IntroArtworkKind = "discover" | "journey" | "features" | "location" | "notifications" | "motion";
+export type IntroArtworkKind = "discover" | "location";
 
 export function IntroArtwork({ kind }: { kind: IntroArtworkKind }) {
   const { enabled } = useGuideMotion();
@@ -35,21 +35,6 @@ export function IntroArtwork({ kind }: { kind: IntroArtworkKind }) {
         <circle r="17" stroke="currentColor" strokeWidth="2" /><path d="m8-8-5 11-11 5 5-11Z" fill="currentColor" />
       </g>
     </svg>}
-    {kind === "journey" && <svg viewBox="0 0 400 300" fill="none">
-      <rect x="111" y="12" width="178" height="276" rx="30" fill="var(--paper)" stroke="currentColor" strokeWidth="3" />
-      <rect x="129" y="52" width="142" height="150" rx="12" fill="currentColor" opacity=".06" />
-      <path d="M145 178h36v-45h36V83h37" stroke="var(--lime)" strokeWidth="17" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="217" cy="133" r="9" fill="currentColor" stroke="var(--paper)" strokeWidth="3" />
-      <path d="M173 30h54M140 223h37m10 0h30m10 0h30" stroke="currentColor" strokeWidth="4" strokeLinecap="round" opacity=".35" />
-      <circle cx="200" cy="255" r="20" fill="var(--lime)" /><path d="m195 246 14 9-14 9Z" fill="#183c2f" />
-      <path d="M68 157c-31-35-25-87 7-116m250 113c31 35 25 87-7 116" stroke="currentColor" strokeWidth="2" strokeDasharray="4 8" opacity=".25" />
-    </svg>}
-    {kind === "features" && <div className="onboarding-feature-art">
-      <span className="onboarding-feature-route"><RouteIcon size={56} /></span>
-      <span className="onboarding-feature-save"><SaveIcon size={46} /></span>
-      <span className="onboarding-feature-stars"><svg viewBox="0 0 100 65" width="100" height="65" fill="currentColor"><path d="m50 8 6 16 17 1-13 11 4 17-14-9-14 9 4-17-13-11 17-1Z" /><circle cx="15" cy="48" r="5" opacity=".25" /><circle cx="85" cy="48" r="5" opacity=".25" /></svg></span>
-      <span className="onboarding-feature-compass"><CompassIcon size={48} /></span>
-    </div>}
     {kind === "location" && <><svg viewBox="0 0 400 300" fill="none">
       <circle cx="200" cy="150" r="120" stroke="currentColor" opacity=".08" strokeWidth="2" />
       <circle cx="200" cy="150" r="83" stroke="currentColor" opacity=".12" strokeWidth="2" />
@@ -57,19 +42,6 @@ export function IntroArtwork({ kind }: { kind: IntroArtworkKind }) {
       <circle cx="200" cy="150" r="48" fill="var(--lime)" /><circle cx="200" cy="150" r="13" fill="#183c2f" />
       <path d="M112 248h49m78-196h49" stroke="currentColor" strokeWidth="10" strokeLinecap="round" opacity=".15" />
       <g transform="translate(300 60) rotate(8)"><rect x="-30" y="-30" width="60" height="60" rx="20" fill="var(--paper)" /><svg x="-18" y="-18" width="36" height="36"><LocateIcon size={36} /></svg></g>
-    </svg></>}
-    {kind === "motion" && <svg viewBox="0 0 400 300" fill="none">
-      <circle cx="200" cy="150" r="115" fill="currentColor" opacity=".05" />
-      <path d="M92 228c70 0 30-150 100-150s30 150 100 150" stroke="currentColor" strokeWidth="3" strokeDasharray="5 9" opacity=".2" />
-      <g transform="rotate(-20 160 135)"><ellipse cx="160" cy="139" rx="20" ry="40" fill="var(--lime)" /><circle cx="160" cy="194" r="15" fill="var(--lime)" /></g>
-      <g transform="rotate(20 240 105)"><ellipse cx="240" cy="109" rx="20" ry="40" fill="currentColor" /><circle cx="240" cy="164" r="15" fill="currentColor" /></g>
-    </svg>}
-    {kind === "notifications" && <><svg viewBox="0 0 400 300" fill="none">
-      <rect x="75" y="90" width="250" height="150" rx="24" fill="currentColor" opacity=".06" transform="rotate(-9 200 165)" />
-      <rect x="63" y="104" width="274" height="140" rx="24" fill="var(--paper)" stroke="currentColor" strokeWidth="2" />
-      <circle cx="104" cy="150" r="20" fill="var(--lime)" /><path d="M143 141h134m-134 19h97M87 198h216m-216 17h165" stroke="currentColor" strokeLinecap="round" strokeWidth="7" opacity=".2" />
-      <circle cx="291" cy="71" r="37" fill="var(--lime)" />
-      <svg x="273" y="53" width="36" height="36" color="#183c2f"><BellIcon size={36} /></svg>
     </svg></>}
   </div>;
 }

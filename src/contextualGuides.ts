@@ -22,14 +22,14 @@ export function contextualGuideStorageKey(id: ContextualGuideId): string {
 }
 
 export function contextualGuideDismissed(value: string | null): boolean {
-  if (value === null) return false;
-  if (value === "dismissed") return true;
+  if (value === "requested") return false;
+  if (value === null || value === "dismissed") return true;
   throw new TypeError(`Invalid Hecate contextual guide preference: ${value}`);
 }
 
-export function resetContextualGuides(): void {
+export function requestContextualGuides(): void {
   for (const id of Object.keys(CONTEXTUAL_GUIDES) as ContextualGuideId[]) {
-    localStorage.removeItem(contextualGuideStorageKey(id));
+    localStorage.setItem(contextualGuideStorageKey(id), "requested");
   }
   window.dispatchEvent(new Event(CONTEXTUAL_GUIDE_RESET_EVENT));
 }

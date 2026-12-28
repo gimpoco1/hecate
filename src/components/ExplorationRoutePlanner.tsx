@@ -886,7 +886,7 @@ export function ExplorationRoutePlanner({
               disabled={!directPlans[mode] || startingJourney}
               onClick={() => onStart(selected, mode)}
             >
-              {tracking ? t("Start navigation") : t("Start journey")}
+              {!userId ? t("Sign in to start discovering") : tracking ? t("Start navigation") : t("Start journey")}
             </button>
           )}
           {previewEnabled && selected && (budget === 0 || hasExploration) && (

@@ -10,8 +10,7 @@ import { HecateMark } from "./Icons";
 import { IntroArtwork, type IntroArtworkKind } from "./IntroArtwork";
 import { OnboardingLocationContext } from "../onboardingLocation";
 import type { Coordinate } from "../types";
-import { acquireForegroundLocation, requestForegroundLocationPermission, requestReminderMotionPermission, readReminderMotionAuthorization, reminderMotionPermissionLabel, hasBackgroundLocationPermission, readForegroundLocationPermission, openLocationSettings } from "../location";
-import { canRequestOnboardingNotifications, requestOnboardingNotifications, readOnboardingNotificationPermission } from "../onboardingPermissions";
+import { acquireForegroundLocation, requestForegroundLocationPermission, readForegroundLocationPermission, openLocationSettings } from "../location";
 import { errorDiagnostic } from "../diagnostics";
 import "./Onboarding.css";
 
@@ -24,30 +23,21 @@ export function restartOnboarding(): void {
   localStorage.removeItem(COMPLETION_KEY);
   window.dispatchEvent(new Event(RESTART_EVENT));
 }
-const introPages = [
-  { kind: "discover", title: "Your world, waiting to be revealed", description: "Explore on foot or by bike. Reveal new streets with every journey.", caption: null },
-  { kind: "journey", title: "Make your first discovery", description: "Tap Start on the map, head outside, then stop to see what you discovered.", caption: null },
-  { kind: "features", title: "Follow your curiosity", description: "Plan routes, save favorite places, and celebrate your progress in your profile.", caption: "Compare discoveries by city on the optional leaderboard. Sign in to find the setup guide in Profile." },
+const pages = [
+  { kind: "discover", title: "Discover your world", description: "Explore on foot or by bike. Reveal new streets with every journey.", caption: null },
   { kind: "location", title: "Find your starting point", description: "See where you are and record the journeys you choose to start.", caption: "Optional. You choose when to record." },
-  { kind: "notifications", title: "A little nudge to explore", description: "Get a nudge to explore new ground, even with the app in the background.", caption: "Optional. Enable notifications now or later in Settings." },
-  { kind: "motion", title: "Keep discovery reminders working", description: "Allow {{permission}} to detect movement for background discovery reminders.", caption: "Also requires notifications and Always location access." },
 ] as const satisfies readonly { kind: IntroArtworkKind; title: string; description: string; caption: string | null }[];
 
 export function Onboarding({ children }: { children: ReactNode }) {
   useAppTranslation();
   const motionControls = useGuideMotion();
   const nativeApp = Capacitor.isNativePlatform();
-  const pages = nativeApp ? introPages : introPages.filter(page => page.kind !== "motion");
   const [complete, setComplete] = useState(() => localStorage.getItem(COMPLETION_KEY) === "complete");
   const [step, setStep] = useState(0);
   const [requesting, setRequesting] = useState(false);
   const [checkingPermission, setCheckingPermission] = useState(false);
-  const [motionAvailable, setMotionAvailable] = useState(true);
   const [initialLocation, setInitialLocation] = useState<Coordinate | undefined>();
   const [locationResult, setLocationResult] = useState<boolean | null>(null);
-  const [notificationResult, setNotificationResult] = useState<boolean | null>(null);
-  const [motionResult, setMotionResult] = useState<boolean | null>(null);
-  const [backgroundAllowed, setBackgroundAllowed] = useState<boolean | null>(null);
   const [permissionError, setPermissionError] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -57,10 +47,6 @@ export function Onboarding({ children }: { children: ReactNode }) {
       setRequesting(false);
       setInitialLocation(undefined);
       setLocationResult(null);
-      setNotificationResult(null);
-      setMotionResult(null);
-      setMotionAvailable(true);
-      setBackgroundAllowed(null);
       setPermissionError("");
       setComplete(false);
     };
@@ -80,35 +66,16 @@ export function Onboarding({ children }: { children: ReactNode }) {
     setRequesting(true);
     setPermissionError("");
     try {
-      const allowed = await requestForegroundLocationPermission();
+      const allowed = locationResult === true || await requestForegroundLocationPermission();
       setLocationResult(allowed);
-      if (allowed) setInitialLocation(await acquireForegroundLocation());
+      if (allowed) {
+        setInitialLocation(await acquireForegroundLocation());
+        finish();
+      }
     }
     catch (cause) {
       console.error("Could not enable location during onboarding", { error: errorDiagnostic(cause) });
       setPermissionError(cause instanceof Error ? cause.message : t("Could not request location access. Please try again."));
-    } finally { setRequesting(false); }
-  }
-
-  async function enableNotifications(): Promise<void> {
-    setRequesting(true);
-    setPermissionError("");
-    try { setNotificationResult(await requestOnboardingNotifications()); }
-    catch (cause) {
-      console.error("Could not enable notifications during onboarding", { error: errorDiagnostic(cause) });
-      setPermissionError(cause instanceof Error ? cause.message : t("Could not request notification access. Please try again."));
-    } finally { setRequesting(false); }
-  }
-
-  async function enableMotion(): Promise<void> {
-    setRequesting(true);
-    setPermissionError("");
-    try {
-      setMotionResult(await requestReminderMotionPermission());
-      setBackgroundAllowed(await hasBackgroundLocationPermission());
-    } catch (cause) {
-      console.error("Could not enable onboarding motion permission", { error: errorDiagnostic(cause) });
-      setPermissionError(cause instanceof Error ? cause.message : t("Could not request motion access. Please try again."));
     } finally { setRequesting(false); }
   }
 
@@ -123,30 +90,13 @@ export function Onboarding({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (complete || requesting) return;
-    const kind = pages[step].kind;
-    if (kind !== "notifications" && kind !== "motion" && kind !== "location") return;
+    if (pages[step].kind !== "location") return;
     let active = true;
     const refresh = async (): Promise<void> => {
       setCheckingPermission(true);
       try {
-        if (kind === "location") {
-          const allowed = await readForegroundLocationPermission();
-          if (active) setLocationResult(allowed);
-        }
-        if (kind === "notifications") {
-          const result = await readOnboardingNotificationPermission();
-          if (active) setNotificationResult(result);
-        }
-        if (kind === "motion") {
-          const status = await readReminderMotionAuthorization();
-          const background = await hasBackgroundLocationPermission();
-          if (active) {
-            setMotionAvailable(status !== "unavailable");
-            setMotionResult(status === "notDetermined" ? null : status === "authorized");
-            setBackgroundAllowed(background);
-            if (status === "unavailable") setPermissionError(t("Motion detection isn’t available on this device."));
-          }
-        }
+        const allowed = await readForegroundLocationPermission();
+        if (active) setLocationResult(allowed);
       } catch (cause) {
         if (active) setPermissionError(cause instanceof Error ? cause.message : t("Could not check permission status."));
         console.error("Could not refresh onboarding permissions", { error: errorDiagnostic(cause) });
@@ -167,35 +117,9 @@ export function Onboarding({ children }: { children: ReactNode }) {
     return () => { active = false; document.removeEventListener("visibilitychange", onVisible); if (listener) void listener.remove(); };
   }, [nativeApp, complete, step, requesting]);
 
-  function advancePage(): void {
-    setPermissionError("");
-    if (step === pages.length - 1) finish();
-    else setStep(step + 1);
-  }
-
-  async function next(): Promise<void> {
-    if (pages[step].kind !== "location" || locationResult !== true || initialLocation) {
-      advancePage();
-      return;
-    }
-    setRequesting(true);
-    setPermissionError("");
-    try {
-      setInitialLocation(await acquireForegroundLocation());
-      advancePage();
-    } catch (cause) {
-      console.error("Could not locate user during onboarding", { error: errorDiagnostic(cause) });
-      setPermissionError(cause instanceof Error ? cause.message : t("Location is unavailable."));
-    } finally { setRequesting(false); }
-  }
-
   if (complete) return <OnboardingLocationContext.Provider value={initialLocation}>{children}</OnboardingLocationContext.Provider>;
   const page = pages[step];
-  const permissionPage = page.kind === "location" || page.kind === "notifications" || page.kind === "motion";
-  const permissionResult = page.kind === "location" ? locationResult : page.kind === "motion" ? motionResult : notificationResult;
-  const needsSettings = nativeApp && permissionPage && (page.kind !== "motion" || motionAvailable) && (permissionResult === false || (page.kind === "motion" && motionResult === true && backgroundAllowed === false));
-  const notificationsSupported = canRequestOnboardingNotifications();
-  const showPermissionButton = permissionPage && permissionResult === null && (page.kind !== "notifications" || notificationsSupported) && (page.kind !== "motion" || motionAvailable);
+  const needsSettings = nativeApp && locationResult === false;
   const busy = requesting || checkingPermission;
   return (
     <main className="onboarding" data-testid="onboarding">
@@ -204,34 +128,33 @@ export function Onboarding({ children }: { children: ReactNode }) {
           <span className="onboarding-brand"><HecateMark size={28} /> Hecate</span>
           <div className="guide-heading">
             {page.kind === "discover" && <GuideMotionButton controls={motionControls} />}
-            <button type="button" data-testid="onboarding-skip" disabled={busy} onClick={finish}>{t("Skip intro")}</button>
+            {page.kind === "discover" && <button type="button" data-testid="onboarding-skip" onClick={finish}>{t("Skip intro")}</button>}
           </div>
         </header>
-        <IntroArtwork kind={page.kind} />
-        <section className="onboarding-copy" aria-labelledby="onboarding-title">
+        <IntroArtwork key={page.kind} kind={page.kind} />
+        <section key={page.title} className="onboarding-copy" aria-labelledby="onboarding-title">
           <h1 id="onboarding-title" tabIndex={-1} ref={heading}>{t(page.title)}</h1>
-          <p className="onboarding-description">{t(page.description, { permission: reminderMotionPermissionLabel() })}</p>
-          {page.caption && permissionResult !== false && <p className="onboarding-caption">{t(page.caption)}</p>}
-          {permissionPage && permissionResult !== null && !(page.kind === "motion" && motionResult === true && backgroundAllowed === false) && (page.kind !== "motion" || motionAvailable) && <p className={`onboarding-permission-status${permissionResult === false ? " onboarding-warning" : ""}`} role="status">{permissionResult === false && <PermissionWarningIcon />}{permissionResult
-            ? page.kind === "location" ? t("Location is enabled.") : page.kind === "motion" ? t("{{permission}} is enabled.", { permission: reminderMotionPermissionLabel() }) : t("Notifications are enabled.")
-            : page.kind === "notifications" ? t("Notifications are blocked. Enable them in Settings.") : t("You can enable this later in Settings.")}</p>}
-          {page.kind === "notifications" && !notificationsSupported && <p className="onboarding-caption">{t("Notifications are available in the mobile app.")}</p>}
-          {page.kind === "motion" && motionResult === true && backgroundAllowed === false && <p className="onboarding-caption onboarding-warning"><PermissionWarningIcon />{t("Allow background location in Settings for discovery reminders.")}</p>}
+          <p className="onboarding-description">{t(page.description)}</p>
+          {page.caption && locationResult !== false && <p className="onboarding-caption">{t(page.caption)}</p>}
+          {page.kind === "location" && locationResult === false && <p className="onboarding-warning" role="status"><PermissionWarningIcon />{t("You can enable this later in Settings.")}</p>}
           {permissionError && <p className="onboarding-permission-error onboarding-warning" role="alert"><PermissionWarningIcon />{permissionError}</p>}
         </section>
         <footer className="onboarding-footer">
           <div className="onboarding-progress" aria-hidden="true">{pages.map((item, index) => <span key={item.title} className={index === step ? "is-current" : ""} />)}</div>
           <div className="onboarding-actions">
             {step > 0 && <button type="button" className="onboarding-back" data-testid="onboarding-back" disabled={busy} onClick={() => { setPermissionError(""); setStep(step - 1); }}>{t("Back")}</button>}
-            {showPermissionButton ? <button type="button" className="onboarding-next" data-testid="onboarding-permission" disabled={busy}
-              onClick={() => void (page.kind === "location" ? enableLocation() : page.kind === "motion" ? enableMotion() : enableNotifications())}>
-              {checkingPermission ? t("Checking permission…") : requesting ? t("Requesting permission…") : page.kind === "location" ? t("Enable location") : page.kind === "motion" ? t("Enable {{permission}}", { permission: reminderMotionPermissionLabel() }) : t("Enable notifications")}
-            </button> : needsSettings ? <button type="button" className="onboarding-next" data-testid="onboarding-settings" disabled={busy} onClick={() => void openPermissionSettings()}>{t("Open Settings")}</button>
-              : <button type="button" className="onboarding-next" data-testid="onboarding-next" disabled={busy} onClick={() => void next()}>
-                {requesting ? t("Finding your location") : step === pages.length - 1 ? t("Explore with Hecate") : t("Continue")}
-              </button>}
+            {page.kind === "discover" ? (
+              <button type="button" className="onboarding-next" data-testid="onboarding-next" onClick={() => setStep(1)}>{t("Continue")}</button>
+            ) : needsSettings ? (
+              <button type="button" className="onboarding-next" data-testid="onboarding-settings" disabled={busy} onClick={() => void openPermissionSettings()}>{t("Open Settings")}</button>
+            ) : (
+              <button type="button" className="onboarding-next" data-testid="onboarding-permission" disabled={busy}
+                onClick={locationResult === false ? finish : () => void enableLocation()}>
+                {checkingPermission ? t("Checking permission…") : requesting ? t("Finding your location") : locationResult === false ? t("Explore with Hecate") : locationResult ? t("Find my location") : t("Enable location")}
+              </button>
+            )}
           </div>
-          {(showPermissionButton || needsSettings || (page.kind === "location" && locationResult === true && !initialLocation)) && <button type="button" className="onboarding-later" data-testid="onboarding-later" disabled={busy} onClick={advancePage}>{t("Not now")}</button>}
+          {page.kind === "location" && (needsSettings || locationResult !== false) && <button type="button" className="onboarding-later" data-testid="onboarding-later" disabled={busy} onClick={finish}>{t("Not now")}</button>}
         </footer>
       </div>
     </main>

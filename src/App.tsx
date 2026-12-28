@@ -1,3 +1,4 @@
+import { MapSheet } from "./components/MapSheet";
 import { OnboardingLocationContext } from "./onboardingLocation";
 import { restartOnboarding } from "./components/Onboarding";
 import { TourCompletion } from "./components/TourCompletion";
@@ -126,6 +127,7 @@ import {
   HecateMark,
   InfoIcon,
   CompassIcon,
+  LayersIcon,
   LocateIcon,
   FogIcon,
   ViewDimensionIcon,
@@ -306,7 +308,7 @@ const DEV_TOOLS_ENABLED =
   import.meta.env.VITE_ENABLE_DEV_TOOLS === "1" ||
   (import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEV_TOOLS !== "0");
 const JOURNEY_SETTLE_DURATION_MS = 220;
-const JOURNEY_MAP_TAP_CLOSE_DURATION_MS = 70;
+const JOURNEY_MAP_TAP_CLOSE_DURATION_MS = 180;
 
 function reminderMessage(minutes: number): string {
   return t("You have been walking for {{value0}} minutes. Start recording your journey?", { value0: minutes });
@@ -514,7 +516,7 @@ export function saveCachedDiscoveryProgress(
 type JourneyDetailsProps = {
   journeys: JourneyHistoryEntry[];
   onJourneyDayOpen: (day: number) => void;
-  accountUserId: string | null;
+  accountUserId: string;
   expanded: boolean;
   todayDiscoveryDistance: number;
   todayTravelledDistance: number;
@@ -551,72 +553,66 @@ const JourneyDetails = memo(function JourneyDetails({
       aria-label={t("Walking overview")}
       aria-hidden={!expanded}
     >
-      {accountUserId ? (
-        <>
-          <section
-            className="journey-global-stats"
-            aria-labelledby="journey-global-stats-title"
+      <section
+        className="journey-global-stats"
+        aria-labelledby="journey-global-stats-title"
+      >
+        <div className="journey-global-stats__heading">
+          <h3 id="journey-global-stats-title">{t("Journey stats")}</h3>
+          <button
+            type="button"
+            aria-label={t("Open full walking stats")}
+            onClick={onWalkingStatsOpen}
           >
-            <div className="journey-global-stats__heading">
-              <h3 id="journey-global-stats-title">{t("Journey stats")}</h3>
-              <button
-                type="button"
-                aria-label={t("Open full walking stats")}
-                onClick={onWalkingStatsOpen}
+            {t("View all")} <ChevronIcon size={14} strokeWidth={2.3} />
+          </button>
+        </div>
+        <dl>
+          <div>
+            <dt>{t("New ground today")}</dt>
+            <dd>{formatDistance(todayDiscoveryDistance)}</dd>
+          </div>
+          <div>
+            <dt>{t("Travelled today")}</dt>
+            <dd>{formatDistance(todayTravelledDistance)}</dd>
+          </div>
+          <div>
+            <dt>{t("Time active today")}</dt>
+            <dd>{formatElapsedDuration(todayActiveTimeMs)}</dd>
+          </div>
+          <div>
+            <dt>{t("Current streak")}</dt>
+            <dd>{formatStreakDays(currentStreakDays)}</dd>
+          </div>
+          <div>
+            <dt>{t("New ground this week")}</dt>
+            <dd>
+              <span>{formatDistance(weekDiscoveryDistance)}</span>
+              <small
+                className={weekDeltaClassName(weekDiscoveryDeltaDistance)}
               >
-                {t("View all")} <ChevronIcon size={14} strokeWidth={2.3} />
-              </button>
-            </div>
-            <dl>
-              <div>
-                <dt>{t("New ground today")}</dt>
-                <dd>{formatDistance(todayDiscoveryDistance)}</dd>
-              </div>
-              <div>
-                <dt>{t("Travelled today")}</dt>
-                <dd>{formatDistance(todayTravelledDistance)}</dd>
-              </div>
-              <div>
-                <dt>{t("Time active today")}</dt>
-                <dd>{formatElapsedDuration(todayActiveTimeMs)}</dd>
-              </div>
-              <div>
-                <dt>{t("Current streak")}</dt>
-                <dd>{formatStreakDays(currentStreakDays)}</dd>
-              </div>
-              <div>
-                <dt>{t("New ground this week")}</dt>
-                <dd>
-                  <span>{formatDistance(weekDiscoveryDistance)}</span>
-                  <small
-                    className={weekDeltaClassName(weekDiscoveryDeltaDistance)}
-                  >
-                    {formatWeekDistanceDelta(weekDiscoveryDeltaDistance)}
-                  </small>
-                </dd>
-              </div>
-              <div>
-                <dt>{t("Time active this week")}</dt>
-                <dd>
-                  <span>{formatElapsedDuration(weekActiveTimeMs)}</span>
-                  <small
-                    className={weekDeltaClassName(
-                      weekActiveDeltaTimeMs,
-                      30_000,
-                    )}
-                  >
-                    {formatWeekTimeDelta(weekActiveDeltaTimeMs)}
-                  </small>
-                </dd>
-              </div>
-            </dl>
-            <WeeklyJourneyActivity key={accountUserId} journeys={journeys} onDaySelect={onJourneyDayOpen} />
-          </section>
-          {cityProgress && <CityMilestones progress={cityProgress} />}
-        </>
-      ) : (
-        <p>{t("Sign in to see your walking stats and keep them in sync.")}</p>
-      )}
+                {formatWeekDistanceDelta(weekDiscoveryDeltaDistance)}
+              </small>
+            </dd>
+          </div>
+          <div>
+            <dt>{t("Time active this week")}</dt>
+            <dd>
+              <span>{formatElapsedDuration(weekActiveTimeMs)}</span>
+              <small
+                className={weekDeltaClassName(
+                  weekActiveDeltaTimeMs,
+                  30_000,
+                )}
+              >
+                {formatWeekTimeDelta(weekActiveDeltaTimeMs)}
+              </small>
+            </dd>
+          </div>
+        </dl>
+        <WeeklyJourneyActivity key={accountUserId} journeys={journeys} onDaySelect={onJourneyDayOpen} />
+      </section>
+      {cityProgress && <CityMilestones progress={cityProgress} />}
     </div>
   );
 });
@@ -822,6 +818,8 @@ export default function App() {
   const [locationErrorDismissed, setLocationErrorDismissed] = useState(false);
   const [pendingSpeedStopReport, setPendingSpeedStopReport] =
     useState<JourneySpeedStopReport | null>(null);
+  const [mapSheet, setMapSheet] = useState<"layers" | "finish" | "coverage" | null>(null);
+  const dismissMapSheet = (): void => setMapSheet(null);
   const [mode, setMode] = useState<MapMode>("discover");
   const [points, setPoints] = useState<Coordinate[]>([]);
   const [cells, setCells] = useState<DiscoveryCell[]>([]);
@@ -930,7 +928,6 @@ export default function App() {
   const [syncInitialIntent, setSyncInitialIntent] = useState<
     "signin" | "signup"
   >("signin");
-  const [coverageInfoOpen, setCoverageInfoOpen] = useState(false);
   const [discoveryLoading, setDiscoveryLoading] = useState(false);
   const [perspectiveView, setPerspectiveView] = useState(false);
   const plannedJourneyRouteRef = useRef<PlannedRoute | null>(null);
@@ -1475,6 +1472,9 @@ export default function App() {
     ? Math.max(0, elapsedNow - activeWalkRef.current.startedAt)
     : 0;
   const showActiveJourneyMetrics = tracking === "tracking";
+  useEffect(() => {
+    if (tracking !== "tracking" && mapSheet === "finish") setMapSheet(null);
+  }, [tracking, mapSheet]);
   const displayedDistanceCounter = journeyDistanceCounter(activeWalkDistance);
   const activeWalkNewGroundMeters = useMemo(() => {
     const started = explorationStartRef.current;
@@ -2610,7 +2610,7 @@ export default function App() {
     setDiscoveredCities([]);
     setCitiesLoadedUserId(null);
     setCitiesExpanded(false);
-    setCoverageInfoOpen(false);
+    setMapSheet(null);
     setExplorationSummary(null);
     setJourneyHistoryOpen(false);
     setHistoryEntries([]);
@@ -3447,8 +3447,7 @@ export default function App() {
             padding: { top: 0, bottom: 0, left: 0, right: 0 },
           }
           : {}),
-        duration: 1400,
-        essential: true,
+        duration: isCityScale ? 450 : 1200,
       },
       { hecateFollowCamera: true, hecateNavigationPoint: point },
     );
@@ -4416,7 +4415,7 @@ export default function App() {
     void requestDeviceHeadingPermission();
     if (activeWalkRef.current || tracking === "requesting" || walkFinalizing || journeySaveError) return;
     if (!accountUserId) {
-      setSyncOpen(true);
+      openSignIn();
       return;
     }
     if (discoveryLoading) return;
@@ -5044,8 +5043,7 @@ export default function App() {
     setPerspectiveView(nextPerspective);
     map.easeTo({
       pitch: nextPerspective ? 52 : 0,
-      duration: 900,
-      essential: true,
+      duration: 420,
     });
   };
 
@@ -5057,7 +5055,7 @@ export default function App() {
       zoom: 1.35,
       pitch: 0,
       bearing: 0,
-      duration: 2200,
+      duration: 1500,
     });
   };
 
@@ -5394,13 +5392,18 @@ export default function App() {
       suggestedName?: string;
     }) => {
       setFavoritePlacementActive(false);
+      selectionHaptic();
       setFavoriteEditorMode("edit");
       setFavoriteDraft(createFavoritePlace(lat, lng, suggestedName));
     },
     [],
   );
 
-  const locationControlCentered = Boolean(simulationPoint || locationIsCurrent) && (followingUser || userCentered);
+  const locationControlCentered = isCityScale && Boolean(simulationPoint || locationIsCurrent) && (followingUser || userCentered);
+  const openSignIn = (): void => {
+    setSyncInitialIntent("signin");
+    setSyncOpen(true);
+  };
   const navigationGuidance = activeNavigationRoute && (
     <NavigationTurn
       cue={turnCue}
@@ -5412,11 +5415,12 @@ export default function App() {
     ? mapOrientation === "north-up" ? t("Switch to heading-up") : t("Switch to north-up")
     : (simulationPoint || locationIsCurrent) ? t("Center on my location") : t("Find my location");
 
-  const tourVisible = tour.step !== "done" && authReady && !accountDataLoading &&
+  const tourVisible = !mapSheet && tour.step !== "done" && authReady && !accountDataLoading &&
     !syncOpen && !routePlannerOpen && !simulationRoute && !favoriteDraft &&
-    !explorationSummary && !activeAchievementCelebration && !coverageInfoOpen &&
+    !explorationSummary && !activeAchievementCelebration &&
     !journeyHistoryOpen && !globalMilestonesOpen && !savedPlacesOpen &&
     !citiesOpen && !achievementsOpen && !feedbackOpen && !keepsake;
+  const globeView = !isCityScale && !routePlannerOpen && !activeNavigationRoute && !simulationRoute && !showActiveJourneyMetrics && !favoritePlacementActive && !tourVisible;
   const tourNeedsAccount = !accountUserId;
   const tourNeedsCity = Boolean(accountUserId && !isCityScale && (tour.step === "start" || tour.step === "stats"));
   const tourTarget = tourNeedsAccount ? "account-open" : tourNeedsCity ? "map-location-control" :
@@ -5451,9 +5455,9 @@ export default function App() {
                 tour.step === "city" ? "Leaderboard" : "Your discoveries live here"}
           description={tourNeedsAccount ? "Tap the profile button to sign in or create an account. Then we will show you the map controls." :
             tourNeedsCity ? journeyStopMessage ? "{{message}} You can retry Locate or select Next to continue the guide." : passiveLocationStatus === "requesting" ? "Finding your location" : "Zoom into a city to see your journey controls, or tap Locate to find your location." :
-              tour.step === "start" ? tracking === "tracking" ? "Your journey is recording. Tap Stop when you finish to save it and see your recap. You can keep recording while you explore the next tips." : "Tap Play when you are ready to explore. Allow location when asked. Tap the same button to stop and save your journey. You can also continue this tour without recording." :
+              tour.step === "start" ? tracking === "tracking" ? "Your journey is recording. Tap Stop when you finish to save it and see your recap. You can keep recording while you explore the next tips." : "Tap Start to record. When you’re done, tap the square and confirm to finish." :
                 tour.step === "save" ? favoritePlacementActive ? "Tap a place on the map, add its details, then save. Your place will be waiting in your profile." :
-                  "This bookmark saves a place, not your journey. Tap it, choose a spot on the map, and add the details. Try it now or go to the next tip." :
+                  "Tap the bookmark, then choose a spot on the map. You can also touch and hold a spot to save it." :
                   tour.step === "stats" ? "Tap the highlighted handle or drag the journey drawer up to see your activity, journey history, and city progress." :
                     tour.step === "navigation" ? "Tap the route button to choose a destination and find a route on foot or by bike. Add extra time if you want to explore more new ground." :
                       tour.step === "city" ? "Open the leaderboard to compare new ground by city. Once you share a city, your rank can appear here as you explore." :
@@ -5503,7 +5507,7 @@ export default function App() {
         favoritePlaces={favoritePlaces}
         selectedFavoritePlaceId={selectedFavoritePlaceId}
         favoritePlacementActive={favoritePlacementActive}
-        onFavoritePlaceRequest={handleFavoritePlaceRequest}
+        onFavoritePlaceRequest={accountUserId && !routePlannerOpen && !simulationRoute ? handleFavoritePlaceRequest : undefined}
         onFavoriteSelect={
           routePlannerOpen
             ? (favorite) => {
@@ -5577,6 +5581,10 @@ export default function App() {
           onClear={clearRouteDestination}
           onLocate={locate}
           onStart={(route, mode) => {
+            if (!accountUserId) {
+              openSignIn();
+              return;
+            }
             const point = latestPassivePointRef.current ?? currentPoint;
             if (!point)
               throw new Error(t("Find your current location before starting navigation."));
@@ -5727,10 +5735,10 @@ export default function App() {
           <span className="brand__mark">
             <HecateMark />
           </span>
-          <span>{t("Hecate")}</span>
+          <span className="brand__name">{summaryCity?.name ?? t("Hecate")}</span>
         </button>
         <div className="topbar-account">
-          {isSyncConfigured && authReady && (
+          {isSyncConfigured && authReady && ((citiesExpanded && isCityScale) || (tourTarget === "map-leaderboard-open" && tourVisible)) && (
             <MapLeaderboardButton
               key={accountUserId ?? "guest"}
               userId={accountUserId}
@@ -5744,8 +5752,7 @@ export default function App() {
             type="button"
             onClick={() => {
               setGlobalMilestonesOpen(false);
-              setSyncInitialIntent("signin");
-              setSyncOpen(true);
+              openSignIn();
             }}
             aria-label={t("Account and sync")}
             data-testid="account-open"
@@ -5754,12 +5761,6 @@ export default function App() {
           </button>
         </div>
       </header>
-
-      {accountUserId && !isCityScale && !accountDataLoading && (
-        <div className="zoom-hint">
-          <span />  {t("Zoom closer to reveal discoveries")}
-        </div>
-      )}
 
       {favoritePlacementActive && (
         <div className="favorite-placement-hint" role="status">
@@ -5804,7 +5805,7 @@ export default function App() {
           <strong>{t("Still recording?")}</strong>
           <p>{t("If you're done exploring near this spot, you can stop recording. Your recording will continue until you stop it.")}</p>
           <div>
-            <button type="button" onClick={() => void toggleTracking()}>{t("Stop recording")}</button>
+            <button type="button" onClick={() => { setInactivityPrompt(false); setMapSheet("finish"); }}>{t("Stop recording")}</button>
             <button type="button" onClick={() => setInactivityPrompt(false)}>{t("Keep recording")}</button>
           </div>
         </aside>
@@ -5910,10 +5911,10 @@ export default function App() {
 
       <nav
         ref={mapActionsRef}
-        className={`map-actions${routePlannerOpen ? " map-actions--route-planner" : ""}${routePlannerOpen && compactMapActions ? " map-actions--compact" : ""}`}
+        className={`map-actions${globeView ? " map-actions--globe" : ""}${routePlannerOpen ? " map-actions--route-planner" : ""}${routePlannerOpen && compactMapActions ? " map-actions--compact" : ""}`}
         aria-label={t("Map controls")}
       >
-        <button
+        {!globeView && <button
           type="button"
           className={routePlannerOpen ? "active" : ""}
           data-testid="route-planner-open"
@@ -5936,26 +5937,19 @@ export default function App() {
           }}
         >
           <RouteIcon size={21} />
-        </button>
-        {accountUserId && (
+        </button>}
+        {accountUserId && !globeView && !routePlannerOpen && !simulationRoute && (
           <button
-            className={favoritePlacementActive ? "active" : ""}
             type="button"
+            data-testid="save-place-control"
+            className={favoritePlacementActive ? "active" : ""}
+            aria-pressed={favoritePlacementActive}
+            aria-label={favoritePlacementActive ? t("Cancel adding a saved place") : t("Save a place")}
             onClick={() => {
               selectionHaptic();
-              if (routePlannerOpen) clearPlannedRoute();
-              setFavoriteDraft(null);
-              setFavoritePlacementActive((active) => !active);
+              setFavoritePlacementActive(!favoritePlacementActive);
               if (journeyExpandedRef.current) settleJourneySheet(false);
             }}
-            aria-label={
-              favoritePlacementActive
-                ? t("Cancel adding a saved place")
-                : t("Save a place")
-            }
-            aria-pressed={favoritePlacementActive}
-            data-testid="save-place-control"
-            title={t("Save a place")}
           >
             <SaveIcon size={21} />
           </button>
@@ -5974,34 +5968,53 @@ export default function App() {
           data-centered={locationControlCentered}
         >
           {locationControlCentered ? <CompassIcon size={21} /> : <LocateIcon size={21} />}
+          {globeView && <span>{passiveLocationStatus === "requesting" ? t("Finding your location") : locationControlLabel}</span>}
         </button>
-        <button
-          onClick={() =>
-            setMode((currentMode) =>
-              currentMode === "discover" ? "map" : "discover",
-            )
-          }
-          aria-label={mode === "discover" ? t("Turn fog off") : t("Turn fog on")}
-          aria-pressed={mode === "discover"}
-          title={mode === "discover" ? t("Turn fog off") : t("Turn fog on")}
-        >
-          <FogIcon size={21} struck={mode === "discover"} />
-        </button>
-        <button
-          className={perspectiveView ? "active" : ""}
-          onClick={toggleMapPerspective}
-          aria-label={
-            perspectiveView ? t("Switch to 2D view") : t("Switch to 3D view")
-          }
-          aria-pressed={perspectiveView}
-          title={perspectiveView ? t("Switch to 2D view") : t("Switch to 3D view")}
-        >
-          <ViewDimensionIcon
-            size={21}
-            dimension={perspectiveView ? "2d" : "3d"}
-          />
-        </button>
+        {!globeView && (
+          <button type="button" data-testid="map-layers" aria-label={t("Map controls")} aria-haspopup="dialog"
+            onClick={() => { selectionHaptic(); setMapSheet("layers"); }}>
+            <LayersIcon size={22} />
+          </button>
+        )}
       </nav>
+
+      {mapSheet === "layers" && (
+        <MapSheet title={t("Map controls")} onDismiss={dismissMapSheet}>
+          <div className="map-sheet__options">
+            <button type="button" data-testid="map-fog" aria-pressed={mode === "discover"} onClick={() => {
+              selectionHaptic();
+              setMode(mode === "discover" ? "map" : "discover");
+              dismissMapSheet();
+            }}>
+              <FogIcon size={22} struck={false} />
+              {t("Discovery fog")}
+            </button>
+            <button type="button" data-testid="map-perspective" aria-pressed={perspectiveView} onClick={() => {
+              toggleMapPerspective();
+              dismissMapSheet();
+            }}>
+              <ViewDimensionIcon size={22} dimension="3d" />
+              {t("3D view")}
+            </button>
+          </div>
+        </MapSheet>
+      )}
+
+      {mapSheet === "finish" && tracking === "tracking" && (
+        <MapSheet title={t("Finish journey?")} onDismiss={dismissMapSheet}>
+          <div className="exploration-recap__headline">
+            <div><strong>{displayedTimeCounter.text}</strong><span>{t("Duration")}</span></div>
+            <div><strong>{formatDistance(activeWalkDistance)}</strong><span>{t("Travelled")}</span></div>
+          </div>
+          <div className="exploration-recap__actions">
+            <button type="button" data-testid="journey-continue" onClick={dismissMapSheet}>{t("Keep recording")}</button>
+            <button type="button" className="exploration-recap__view" data-testid="journey-finish" onClick={() => {
+              dismissMapSheet();
+              void toggleTracking();
+            }}>{t("Finish journey")}</button>
+          </div>
+        </MapSheet>
+      )}
 
       {favoriteDraft && (
         <FavoritePlaceEditor
@@ -6038,7 +6051,17 @@ export default function App() {
         />
       )}
 
-      {(isCityScale || activeNavigationRoute) && !routePlannerOpen && !simulationRoute && (
+      {authReady && !accountUserId && isCityScale && !routePlannerOpen && !simulationRoute && (
+        <section className="journey-card journey-card--guest">
+          <button type="button" data-testid="journey-sign-in" className="discovery-control discovery-control--label"
+            onClick={openSignIn}>
+            <UserIcon size={19} />
+            {t("Sign in to start discovering")}
+          </button>
+        </section>
+      )}
+
+      {accountUserId && (isCityScale || activeNavigationRoute || showActiveJourneyMetrics || walkFinalizing) && !routePlannerOpen && !simulationRoute && (
         <section
           ref={journeyCardRef}
           className={`journey-card${activeNavigationRoute ? " journey-card--navigating" : ""}`}
@@ -6071,7 +6094,12 @@ export default function App() {
               className={`journey-card__summary${showActiveJourneyMetrics ? " journey-card__summary--tracking" : ""}`}
             >
               <div className="eyebrow">
-                {showActiveJourneyMetrics ? t("Exploring…") : t("Your discovery")}
+                {showActiveJourneyMetrics ? (
+                  <span className="tracking-notice">
+                    <span />
+                    {nativeApp ? t("Discovering in background") : t("Keep this page open and your screen on")}
+                  </span>
+                ) : t("Your discovery")}
               </div>
               <div className="discovery-metrics">
                 {showActiveJourneyMetrics ? (
@@ -6087,7 +6115,7 @@ export default function App() {
                       <JourneyCounterValue
                         display={displayedNewGroundCounter}
                       />
-                      <span>{t("new area")}</span>
+                      <span>{t("New ground")}</span>
                     </div>
                     <div>
                       <strong
@@ -6102,9 +6130,8 @@ export default function App() {
                 ) : showFirstDiscoveryHint ? (
                   <div className="first-discovery-hint" role="status">
                     <strong>{t("Ready to explore?")}</strong>
-                    <span>{t("Tap play and start walking.")}</span>
                   </div>
-                ) : accountUserId ? (
+                ) : (
                   <>
                     <div className="distance">
                       {currentCityDistance === null ? "—" : formatDistance(currentCityDistance)}
@@ -6112,7 +6139,7 @@ export default function App() {
                     {summaryCity && (
                       <button
                         className="city-progress"
-                        onClick={() => setCoverageInfoOpen(true)}
+                        onClick={() => setMapSheet("coverage")}
                         aria-label={t("Explain discovery percentage for {{value0}}", { value0: summaryCity.name })}
                       >
                         <strong>{discoveryLabel}</strong>
@@ -6123,15 +6150,18 @@ export default function App() {
                       </button>
                     )}
                   </>
-                ) : (
-                  <p className="discovery-sign-in">{t("Sign in to start tracking")}</p>
                 )}
               </div>
             </div>
             <button
               data-testid="journey-control"
-              className={`discovery-control discovery-control--${tracking}`}
-              onClick={toggleTracking}
+              className={`discovery-control discovery-control--${tracking}${!showActiveJourneyMetrics && !walkFinalizing && tracking !== "requesting" ? " discovery-control--label" : ""}`}
+              onClick={() => {
+                if (tracking === "tracking") {
+                  selectionHaptic();
+                  setMapSheet("finish");
+                } else void toggleTracking();
+              }}
               onPointerDown={(event) => event.stopPropagation()}
               disabled={
                 !authReady ||
@@ -6140,45 +6170,19 @@ export default function App() {
                 walkFinalizing ||
                 Boolean(journeySaveError)
               }
-              aria-label={
-                !accountUserId
-                  ? t("Sign in to start discovering")
-                  : tracking === "tracking"
-                    ? t("Stop discovering")
-                    : walkFinalizing
-                      ? t("Finishing your discovery")
-                      : tracking === "requesting"
-                        ? t("Finding your location")
-                        : t("Start discovering")
-              }
-              title={
-                !accountUserId
-                  ? t("Sign in to discover")
-                  : tracking === "tracking"
-                    ? t("Stop discovering")
-                    : walkFinalizing
-                      ? t("Finishing your discovery")
-                      : t("Start discovering")
-              }
+              aria-label={tracking === "tracking" ? t("Finish journey") : walkFinalizing ? t("Finishing your discovery") :
+                tracking === "requesting" ? t("Finding your location") : t("Start journey")}
             >
               {tracking === "tracking" ? (
                 <span className="stop-square" />
               ) : tracking === "requesting" || walkFinalizing ? (
                 <span className="control-spinner" />
               ) : (
-                <span className="play-triangle" />
+                <><span className="play-triangle" />{t("Start")}</>
               )}
             </button>
           </div>
           {navigationGuidance}
-          {tracking === "tracking" && (
-            <div className="tracking-notice">
-              <span />
-              {nativeApp
-                ? t("Discovering in background")
-                : t("Keep this page open and your screen on")}
-            </div>
-          )}
           <JourneyDetails
             journeys={journeyHistory}
             onJourneyDayOpen={day => {
@@ -6207,32 +6211,12 @@ export default function App() {
         </section>
       )}
 
-      {coverageInfoOpen && summaryCity && (
-        <div
-          className="coverage-backdrop"
-          onClick={() => setCoverageInfoOpen(false)}
-        >
-          <section
-            className="coverage-sheet"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="coverage-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <button
-              className="coverage-sheet__close"
-              onClick={() => setCoverageInfoOpen(false)}
-              aria-label={t("Close explanation")}
-            >
-              <XIcon size={19} />
-            </button>
-            <div className="eyebrow">{t("City discovery")}</div>
-            <h2 id="coverage-title">{t("{{value0}} of {{value1}}", { value0: discoveryLabel, value1: summaryCity.name })}</h2>
-            <p>{t("app.cityDiscoveryExplanation", { city: summaryCity.name })}</p>
-            <div className="coverage-sheet__source">
-              <span />  {t("Municipal boundary from OpenStreetMap")} </div>
-          </section>
-        </div>
+      {mapSheet === "coverage" && summaryCity && (
+        <MapSheet title={t("{{value0}} of {{value1}}", { value0: discoveryLabel, value1: summaryCity.name })} onDismiss={dismissMapSheet}>
+          <p>{t("app.cityDiscoveryExplanation", { city: summaryCity.name })}</p>
+          <div className="coverage-sheet__source">
+            <span />  {t("Municipal boundary from OpenStreetMap")} </div>
+        </MapSheet>
       )}
       <div
         aria-hidden={
@@ -6267,7 +6251,7 @@ export default function App() {
           onReturnHighlightEnd={() => setProfileReturnHighlight(null)}
           initialAuthIntent={syncInitialIntent}
           onClose={closeProfileDialog}
-          onLeaderboardOpen={() => openLeaderboard({ view: "board", cityName: null })}
+          onLeaderboardOpen={() => openLeaderboard(accountUserId ? { view: "board", cityName: null } : { view: "ranking" })}
           onFeedbackOpen={() => setFeedbackOpen(true)}
           onTourOpen={() => {
             setSyncOpen(false);
@@ -6432,7 +6416,7 @@ export default function App() {
               <span className="exploration-recap__date">{formatJourneyPeriod(explorationSummary.startedAt, explorationSummary.finishedAt)}</span>
             </div>
             <dl className="exploration-recap__details">
-              <div><dt>{t("Duration")}</dt><dd>{formatElapsedDuration(explorationSummary.finishedAt - explorationSummary.startedAt)}</dd></div>
+              <div><dt>{t("Duration")}</dt><dd>{journeyTimeCounter(explorationSummary.finishedAt - explorationSummary.startedAt).text}</dd></div>
             </dl>
             <div className="exploration-recap__actions">
               <button type="button" data-testid="recap-close" onClick={() => setExplorationSummary(null)}>{t("Done")}</button>

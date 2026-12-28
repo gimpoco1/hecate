@@ -9,6 +9,26 @@ const ROAD_SHIELD_LAYER_IDS = new Set([
   "road_shield_us",
 ]);
 
+function daylightColor(id: string, property: string): string | null {
+  if (property === "text-halo-color") return "#faf7ef";
+  if (property === "text-color") {
+    if (/water/.test(id)) return "#376967";
+    return id.startsWith("label_") ? "#23493e" : "#51645b";
+  }
+  if (property === "background-color") return "#f4f1e7";
+  if (property === "fill-outline-color") return id === "building" ? "#d2cdbc" : "#bdcfb6";
+  if (!["fill-color", "line-color", "fill-extrusion-color"].includes(property)) return null;
+  if (id.startsWith("water")) return "#a1cdca";
+  if (/park|wood|grass|pitch|cemetery/.test(id)) return "#c6dabd";
+  if (id === "landuse_residential") return "#edeade";
+  if (id.startsWith("building")) return "#ddd8c9";
+  if (/rail|boundary/.test(id)) return "#a8afa1";
+  if (id.endsWith("_casing")) return "#d9d3c0";
+  if (/motorway|trunk/.test(id)) return "#f4dca6";
+  if (/^(road|bridge|tunnel)_/.test(id)) return "#fffdf6";
+  return null;
+}
+
 export function patchMapStyle(style: StyleSpecification): StyleSpecification {
   return {
     ...style,
@@ -30,6 +50,16 @@ export function patchMapStyle(style: StyleSpecification): StyleSpecification {
             "text-halo-width": 1,
           },
         };
+      }
+      if ("paint" in layer && layer.paint && !ROAD_SHIELD_LAYER_IDS.has(layer.id)) {
+        const paint = Object.fromEntries(Object.entries(layer.paint).map(([property, value]) => [
+          property, daylightColor(layer.id, property) ?? value,
+        ]));
+        return {
+          ...layer,
+          ...(layer.id.startsWith("poi_") ? { minzoom: Math.max(layer.minzoom ?? 0, 16) } : {}),
+          paint,
+        } as typeof layer;
       }
       if (
         !ROAD_SHIELD_LAYER_IDS.has(layer.id) ||
