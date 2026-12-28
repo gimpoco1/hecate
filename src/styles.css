@@ -1,9 +1,16 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700&display=swap");
+@import "@fontsource-variable/dm-sans";
+@import "@fontsource-variable/manrope";
 @import "./appearance.css";
 
 :root {
+  --display-font: "Manrope Variable";
+  --body-font: "DM Sans Variable";
+  --motion-press: 120ms;
+  --motion-selection: 180ms;
+  --motion-sheet: 260ms;
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
   font-family:
-    "DM Sans",
+    var(--body-font),
     -apple-system,
     BlinkMacSystemFont,
     "Segoe UI",
@@ -97,7 +104,7 @@ button {
   display: block;
   color: var(--forest);
   font:
-    700 17px/1.35 "Manrope",
+    700 17px/1.35 var(--display-font),
     sans-serif;
   letter-spacing: -0.25px;
 }
@@ -201,7 +208,7 @@ button {
   padding: 8px 0;
   color: var(--forest);
   font:
-    700 20px/1 "Manrope",
+    700 20px/1 var(--display-font),
     sans-serif;
   letter-spacing: -0.6px;
   cursor: pointer;
@@ -258,8 +265,8 @@ button {
 .icon-button {
   border: 0;
   background: rgba(var(--theme-surface-warm-rgb, 248, 247, 242), 0.88);
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -441,6 +448,18 @@ button {
   color: var(--lime);
   background: var(--forest);
 }
+.map-actions button.fog-control--off {
+  display: flex;
+  align-self: flex-end;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  padding: 0 10px 0 14px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.map-actions:has(.fog-control--off) { width: 44px; }
 .favorite-placement-hint {
   position: absolute;
   z-index: 6;
@@ -490,7 +509,7 @@ button {
 .reminder-prompt strong {
   color: var(--forest);
   font:
-    700 15px/1.3 "Manrope",
+    700 15px/1.3 var(--display-font),
     sans-serif;
 }
 .reminder-prompt p {
@@ -582,10 +601,10 @@ button {
 
 .journey-card__handle {
   position: absolute;
-  top: -14px;
+  top: -20px;
   left: 50%;
   width: 86px;
-  height: 30px;
+  height: 44px;
   display: grid;
   place-items: center;
   transform: translateX(-50%);
@@ -595,7 +614,7 @@ button {
   cursor: grab;
 }
 .journey-card__handle span {
-  width: 54px;
+  width: 48px;
   height: 5px;
   border-radius: 999px;
   background: var(--theme-text-muted, #79877e);
@@ -639,7 +658,7 @@ button {
   overflow: hidden;
   color: var(--forest);
   font:
-    700 16px/1 "Manrope",
+    700 16px/1 var(--display-font),
     sans-serif;
   letter-spacing: -0.45px;
   text-overflow: ellipsis;
@@ -666,7 +685,7 @@ button {
 .distance {
   margin-top: 3px;
   font:
-    600 25px/1.05 "Manrope",
+    600 25px/1.05 var(--display-font),
     sans-serif;
   letter-spacing: -1px;
   white-space: nowrap;
@@ -682,7 +701,7 @@ button {
 .first-discovery-hint strong {
   color: var(--forest);
   font:
-    700 16px/1.15 "Manrope",
+    700 16px/1.15 var(--display-font),
     sans-serif;
 }
 .city-progress {
@@ -701,7 +720,7 @@ button {
 }
 .city-progress strong {
   font:
-    700 15px/1 "Manrope",
+    700 15px/1 var(--display-font),
     sans-serif;
   color: var(--theme-text-accent, #78903b);
   font-variant-numeric: tabular-nums;
@@ -726,12 +745,25 @@ button {
   place-items: center;
   color: var(--theme-text-muted, #607069);
 }
-.topbar-account { --topbar-pill-size: 42px; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.topbar-account { --topbar-pill-size: 44px; display: flex; align-items: center; gap: 10px; min-width: 0; }
 .topbar-account .avatar-button {
   width: var(--topbar-pill-size);
   height: var(--topbar-pill-size);
   flex: 0 0 var(--topbar-pill-size);
 }
+.topbar-account .avatar-button--sign-in {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-basis: auto;
+  width: auto;
+  padding: 0 15px 0 12px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.topbar-account:has(.avatar-button--sign-in) { flex-shrink: 0; }
 .topbar .map-leaderboard {
   max-width: 144px;
   height: var(--topbar-pill-size);
@@ -780,7 +812,7 @@ button {
   min-width: 0;
   display: grid;
   gap: 2px;
-  font: 800 12px/1.12 "Manrope", sans-serif;
+  font: 800 12px/1.12 var(--display-font), sans-serif;
 }
 .map-leaderboard__copy small {
   overflow: hidden;
@@ -859,15 +891,6 @@ button {
   font-weight: 700;
 }
 .discovery-control--label .play-triangle { margin: 0; border-width: 6px 0 6px 10px; }
-.journey-card.journey-card--guest {
-  display: block;
-  height: auto;
-  min-height: 0;
-  transform: none;
-  cursor: default;
-  padding-bottom: max(16px, env(safe-area-inset-bottom));
-}
-.journey-card--guest .discovery-control { width: 100%; min-height: 50px; height: auto; padding-block: 10px; }
 .discovery-control:disabled {
   cursor: wait;
   opacity: 0.7;
@@ -935,7 +958,7 @@ button {
 .world-milestones__heading > span {
   color: var(--forest);
   font:
-    700 16px/1 "Manrope",
+    700 16px/1 var(--display-font),
     sans-serif;
 }
 .world-milestones__heading small {
@@ -1024,7 +1047,7 @@ button {
 .world-milestones__identity strong {
   overflow: hidden;
   font:
-    600 14px/1.2 "Manrope",
+    600 14px/1.2 var(--display-font),
     sans-serif;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1097,7 +1120,7 @@ button {
   max-width: 100%;
   color: var(--forest);
   font:
-    700 17px/1 "Manrope",
+    700 17px/1 var(--display-font),
     sans-serif;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
@@ -1496,7 +1519,7 @@ button {
 .walking-stats-overview__hero strong {
   color: var(--forest);
   font:
-    700 24px/1 "Manrope",
+    700 24px/1 var(--display-font),
     sans-serif;
   letter-spacing: -0.7px;
   font-variant-numeric: tabular-nums;
@@ -1571,7 +1594,7 @@ button {
   margin: 0 0 12px;
   color: var(--forest);
   font:
-    700 16px/1 "Manrope",
+    700 16px/1 var(--display-font),
     sans-serif;
 }
 .walking-personal-bests dl {
@@ -1861,7 +1884,7 @@ button {
   overflow: visible;
   color: var(--theme-text, #40544a);
   font:
-    700 11px/1.18 "Manrope",
+    700 11px/1.18 var(--display-font),
     sans-serif;
   text-wrap: balance;
   white-space: normal;
@@ -1884,7 +1907,7 @@ button {
 .achievement-card__category {
   color: rgba(var(--theme-on-strong-rgb, 255, 255, 255), 0.65);
   font:
-    700 7px/1.2 "Manrope",
+    700 7px/1.2 var(--display-font),
     sans-serif;
   letter-spacing: 0.75px;
   text-transform: uppercase;
@@ -1892,7 +1915,7 @@ button {
 .achievement-card__back strong {
   color: white;
   font:
-    700 12px/1.2 "Manrope",
+    700 12px/1.2 var(--display-font),
     sans-serif;
 }
 .achievement-card__description {
@@ -2020,20 +2043,19 @@ button {
   padding: 24px 20px 22px;
   background: var(--theme-surface-warm, #faf8f2);
   box-shadow: 0 18px 60px rgba(24, 49, 39, 0.25);
-  animation: achievement-celebration-arrive 700ms cubic-bezier(0.16, 1, 0.3, 1) both,
-    exploration-recap-glow 1200ms ease-out both;
+  animation: sheet-up var(--motion-sheet) var(--ease-sheet);
 }
 .exploration-recap h2 {
   margin: 7px 0 17px;
   color: var(--forest);
   font:
-    700 clamp(24px, 7vw, 31px)/1.08 "Manrope",
+    700 clamp(24px, 7vw, 31px)/1.08 var(--display-font),
     sans-serif;
   letter-spacing: -1.1px;
 }
 .exploration-recap__map {
   position: relative;
-  height: 154px;
+  height: clamp(142px, 24dvh, 220px);
   overflow: hidden;
   border-radius: 16px;
   background: var(--theme-surface-alt, #e7ece4);
@@ -2060,7 +2082,7 @@ button {
 .exploration-recap__headline strong {
   color: var(--forest);
   font:
-    700 31px/1 "Manrope",
+    700 31px/1 var(--display-font),
     sans-serif;
   letter-spacing: -1.2px;
 }
@@ -2069,19 +2091,72 @@ button {
   color: var(--theme-text-muted, #718078);
   font-size: 13px;
 }
-.exploration-recap__insights {
-  display: grid;
-  gap: 5px;
-  color: var(--theme-text-muted, #65766d);
-  font-size: 12px;
+.recap-tools {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 10px 0;
 }
-.exploration-recap__insights span:first-child {
-  color: var(--theme-text-accent, #78903b);
-  font-weight: 700;
+.recap-tools button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  background: var(--theme-surface-alt, #e9ede3);
+  color: var(--forest);
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.recap-tools button[aria-pressed="true"] { background: var(--lime); color: #183c2f; }
+.recap-marker {
+  width: 18px;
+  height: 18px;
+  background: var(--lime);
+  border: 3px solid #183c2f;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #ffffffbc, 0 4px 12px #183c2f55;
+  pointer-events: none;
+}
+.exploration-recap__progress {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-block: 16px;
+  color: var(--forest);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.exploration-recap__progress progress {
+  width: 100%;
+  height: 6px;
+  border-radius: 6px;
+  border: 0;
+  overflow: hidden;
+  accent-color: var(--forest);
+}
+.exploration-recap__progress progress::-webkit-progress-bar { background: var(--theme-surface-alt, #e2e8dd); }
+.exploration-recap__progress progress::-webkit-progress-value { background: var(--forest); }
+.exploration-recap__date { color: var(--muted); font-size: 13px; margin-top: 14px; }
+.journey-history-recap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  color: var(--forest);
+  background: transparent;
+  cursor: pointer;
+  font-weight: 600;
 }
 .exploration-recap__details {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(85px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin: 16px 0 0;
   padding-top: 14px;
@@ -2110,26 +2185,22 @@ button {
   color: var(--theme-on-accent, white);
 }
 .exploration-recap__headline,
-.exploration-recap__insights,
+.exploration-recap__progress,
 .exploration-recap__details {
-  animation: exploration-recap-reveal 450ms ease-out both;
+  animation: exploration-recap-reveal var(--motion-sheet) ease-out both;
 }
-.exploration-recap__headline { animation-delay: 180ms; }
-.exploration-recap__insights { animation-delay: 260ms; }
-.exploration-recap__details { animation-delay: 340ms; }
+.exploration-recap__headline { animation-delay: 40ms; }
+.exploration-recap__progress { animation-delay: 80ms; }
+.exploration-recap__details { animation-delay: 120ms; }
 @keyframes exploration-recap-reveal {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
-}
-@keyframes exploration-recap-glow {
-  0%, 100% { box-shadow: 0 18px 60px rgba(24, 49, 39, 0.25); }
-  35% { box-shadow: 0 18px 60px rgba(24, 49, 39, 0.25), 0 0 36px rgba(190, 216, 106, 0.28); }
 }
 @media (prefers-reduced-motion: reduce) {
   .exploration-recap-backdrop,
   .exploration-recap,
   .exploration-recap__headline,
-  .exploration-recap__insights,
+  .exploration-recap__progress,
   .exploration-recap__details { animation: none; }
 }
 .achievement-celebration-backdrop {
@@ -2166,7 +2237,7 @@ button {
 .achievement-celebration__eyebrow {
   color: var(--theme-text-accent, #708d32);
   font:
-    750 10px/1.2 "Manrope",
+    750 10px/1.2 var(--display-font),
     sans-serif;
   letter-spacing: 1.8px;
   text-transform: uppercase;
@@ -2189,7 +2260,7 @@ button {
   margin: 0;
   color: var(--forest);
   font:
-    750 28px/1.08 "Manrope",
+    750 28px/1.08 var(--display-font),
     sans-serif;
   letter-spacing: -1px;
 }
@@ -2367,7 +2438,7 @@ button {
   border-radius: 26px;
   background: rgba(var(--theme-surface-warm-rgb, 250, 248, 242), 0.97);
   box-shadow: 0 24px 70px rgba(11, 32, 24, 0.24);
-  animation: sheet-up 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: sheet-up var(--motion-sheet) var(--ease-sheet);
 }
 .coverage-sheet__close {
   position: absolute;
@@ -2384,36 +2455,10 @@ button {
   cursor: pointer;
 }
 .map-sheet .coverage-sheet__close { width: 44px; height: 44px; }
-.map-sheet__options { display: grid; gap: 8px; margin-top: 20px; }
-.map-sheet__options button {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  min-height: 54px;
-  border: 0;
-  border-radius: 16px;
-  background: var(--theme-surface-alt, #e9ede3);
-  color: var(--forest);
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-}
-.map-sheet__options button[aria-pressed]::after {
-  content: "";
-  margin-left: auto;
-  width: 14px;
-  height: 14px;
-  flex: 0 0 14px;
-  border-radius: 50%;
-  border: 2px solid currentColor;
-}
-.map-sheet__options button[aria-pressed="true"] { background: var(--forest); color: var(--paper); }
-.map-sheet__options button[aria-pressed="true"]::after { background: var(--lime); border-color: #749431; }
 .coverage-sheet h2 {
   margin: 0 42px 18px 0;
   font:
-    600 29px/1.08 "Manrope",
+    600 29px/1.08 var(--display-font),
     sans-serif;
   letter-spacing: -1.1px;
 }
@@ -2576,7 +2621,7 @@ button {
   padding: 22px;
   background: var(--paper);
   box-shadow: 0 20px 60px rgba(14, 36, 27, 0.24);
-  animation: sheet-up 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: sheet-up var(--motion-sheet) var(--ease-sheet);
 }
 .favorite-editor__header,
 .favorite-editor__actions {
@@ -2612,7 +2657,7 @@ button {
   margin: 8px 40px 16px 0;
   color: var(--forest);
   font:
-    700 clamp(18px, 5vw, 23px)/1.15 "Manrope",
+    700 clamp(18px, 5vw, 23px)/1.15 var(--display-font),
     sans-serif;
   letter-spacing: -0.5px;
   overflow-wrap: anywhere;
@@ -2761,7 +2806,7 @@ button {
   background: var(--theme-surface, white);
   color: var(--forest);
   font:
-    500 15px/1.45 "Manrope",
+    500 15px/1.45 var(--display-font),
     sans-serif;
   outline: none;
 }
@@ -2781,7 +2826,7 @@ button {
   padding: 16px;
   color: var(--forest);
   font:
-    600 16px/1.55 "Manrope",
+    600 16px/1.55 var(--display-font),
     sans-serif;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2798,7 +2843,7 @@ button {
   background: transparent;
   color: var(--theme-text-muted, #74847b);
   font:
-    600 10px/1.2 "Manrope",
+    600 10px/1.2 var(--display-font),
     sans-serif;
   cursor: pointer;
 }
@@ -2842,7 +2887,7 @@ button {
   border: 0;
   background: transparent;
   color: var(--muted);
-  font: 500 12px/1.4 "Manrope", sans-serif;
+  font: 500 12px/1.4 var(--display-font), sans-serif;
   text-decoration: underline;
   cursor: pointer;
 }
@@ -2858,7 +2903,7 @@ button {
   border-radius: 13px;
   padding: 0 17px;
   font:
-    700 13px/1 "Manrope",
+    700 13px/1 var(--display-font),
     sans-serif;
   cursor: pointer;
 }
@@ -2949,7 +2994,7 @@ button {
   padding: 34px 26px calc(26px + env(safe-area-inset-bottom));
   background: var(--paper);
   box-shadow: 0 -16px 60px rgba(11, 32, 24, 0.2);
-  animation: sheet-up 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: sheet-up var(--motion-sheet) var(--ease-sheet);
 }
 .sheet.gpx-import-sheet {
   min-height: calc(100dvh - env(safe-area-inset-top) - 12px);
@@ -3114,7 +3159,7 @@ button {
   max-width: 380px;
   margin: 12px 0 9px;
   font:
-    600 31px/1.08 "Manrope",
+    600 31px/1.08 var(--display-font),
     sans-serif;
   letter-spacing: -1.1px;
 }
@@ -3165,7 +3210,7 @@ button {
 .auth-entry__divider { display: flex; align-items: center; gap: 14px; color: var(--theme-text-muted, #68756f); font-size: 12px; }
 .auth-entry__divider::before, .auth-entry__divider::after { content: ""; height: 1px; flex: 1; background: var(--theme-border, #d5dcd5); }
 .auth-entry__email-button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; width: 100%; padding: 12px 16px; border: 1px solid var(--theme-border, #d5dcd5); border-radius: 12px; background: transparent; color: var(--theme-text-accent, #18332a); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
-.auth-entry__back { display: inline-flex; align-items: center; justify-self: start; gap: 7px; min-height: 36px; margin: -6px 0 0; padding: 4px 0; border: 0; border-radius: 4px; background: transparent; box-shadow: none; color: var(--theme-text-muted, #68756f); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.auth-entry__back { display: inline-flex; align-items: center; justify-self: start; gap: 7px; min-height: 44px; margin: -6px 0 0; padding: 4px 0; border: 0; border-radius: 4px; background: transparent; box-shadow: none; color: var(--theme-text-muted, #68756f); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .auth-entry__back:hover:not(:disabled), .auth-entry__email-button:hover:not(:disabled) { color: var(--theme-text-accent, #18332a); background: var(--theme-surface-alt, #e9ede7); }
 .auth-entry__email-button:disabled, .auth-entry__back:disabled { cursor: wait; opacity: .6; }
 .auth-form-fields { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -3179,11 +3224,12 @@ button {
 }
 .auth-methods button {
   border: 0;
+  min-height: 44px;
   border-radius: 10px;
   padding: 9px 12px;
   background: transparent;
   color: var(--theme-text-muted, #68756f);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 650;
   cursor: pointer;
 }
@@ -3207,6 +3253,7 @@ button {
   background: var(--theme-surface, white);
   padding: 12px 13px;
   outline: none;
+  font-size: 16px;
 }
 .auth-form input:focus {
   border-color: var(--theme-border, #8aa839);
@@ -3326,7 +3373,7 @@ button {
 .account-navigation__heading strong {
   color: var(--forest);
   font:
-    700 13px/1.2 "Manrope",
+    700 13px/1.2 var(--display-font),
     sans-serif;
 }
 .account-navigation__heading small {
@@ -4095,8 +4142,6 @@ button {
 .account-settings-link > svg {
   color: var(--theme-text-muted, #6e7b74);
 }
-.sync-language-setting { margin-bottom: 18px; }
-.sync-language-setting .account-settings-link { margin-top: 0; }
 .language-options {
   display: grid;
   gap: 10px;
@@ -4164,7 +4209,7 @@ button {
   background: var(--theme-surface, #fffaf0);
   color: inherit;
   font:
-    700 12px "Manrope",
+    700 12px var(--display-font),
     sans-serif;
   cursor: pointer;
 }
@@ -4570,21 +4615,32 @@ button {
 .setup-note code {
   font-size: 11px;
 }
-.sync-privacy-subtitle {
+.sheet.sign-in-sheet { min-height: 0; padding: 26px 22px max(16px, env(safe-area-inset-bottom)); }
+.sign-in-sheet h2 { margin: 0 52px 10px 0; font-size: 26px; line-height: 1.15; text-wrap: balance; }
+.sign-in-sheet > p { font-size: 15px; }
+.sign-in-options { margin-top: 14px; }
+.sign-in-options summary {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 5px;
-  color: var(--theme-text-muted, #748078);
-  font-size: 11px;
+  justify-content: center;
+  gap: 6px;
+  list-style: none;
+  padding: 12px;
+  min-height: 44px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--forest);
+  cursor: pointer;
 }
-.sync-privacy-subtitle span {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--lime);
-  border: 2px solid var(--theme-border, #71862d);
+.sign-in-options summary::-webkit-details-marker { display: none; }
+.sign-in-options summary svg { transform: rotate(90deg); }
+.sign-in-options[open] summary svg { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .sign-in-options summary svg { transition: transform var(--motion-selection) ease; }
 }
+.sign-in-options .account-settings-link { margin-top: 6px; }
+.sign-in-sheet .account-legal-links { margin-top: 0; }
 .account-project-support {
   margin-top: 24px;
   padding: 20px 16px;
@@ -4624,7 +4680,7 @@ button {
   font-size: 11px;
 }
 .account-legal-links a {
-  color: inherit;
+  color: inherit; display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px;
   text-underline-offset: 2px;
 }
 .account-legal-links a:hover {
@@ -4641,7 +4697,7 @@ button {
   background: rgba(var(--theme-surface-warm-rgb, 201, 164, 98), 0.08);
   color: var(--theme-text-warm, #7a5f2d);
   font:
-    600 12px "Manrope",
+    600 12px var(--display-font),
     sans-serif;
   cursor: pointer;
 }
@@ -4664,6 +4720,13 @@ button {
   display: none !important;
 }
 
+@media (max-width: 680px) and (orientation: portrait) {
+  .app-shell:has(.avatar-button--sign-in):not(.app-shell--route-planner, .app-shell--navigation-preview) {
+    .map-actions:not(.map-actions--globe) { bottom: calc(env(safe-area-inset-bottom) + 52px); }
+    .maplibregl-ctrl-bottom-right { bottom: calc(env(safe-area-inset-bottom) + 10px); }
+  }
+}
+
 @media (max-width: 680px) {
   .topbar {
     padding-left: max(14px, env(safe-area-inset-left));
@@ -4676,7 +4739,7 @@ button {
     font-size: 18px;
   }
   .topbar-account {
-    --topbar-pill-size: 40px;
+    --topbar-pill-size: 44px;
   }
   .map-actions {
     right: 14px;
@@ -4963,7 +5026,7 @@ button {
   gap: 10px;
   color: var(--forest);
   font:
-    700 20px/1 "Manrope",
+    700 20px/1 var(--display-font),
     sans-serif;
   letter-spacing: -0.6px;
   text-decoration: none;
@@ -5075,7 +5138,7 @@ button {
   margin: 23px 0 17px;
   color: var(--theme-text-accent, #15372b);
   font:
-    600 clamp(44px, 6vw, 74px)/0.98 "Manrope",
+    600 clamp(44px, 6vw, 74px)/0.98 var(--display-font),
     sans-serif;
   letter-spacing: clamp(-3.8px, -0.06em, -2px);
 }
@@ -5138,7 +5201,7 @@ button {
 }
 .leaderboard-open-app-badge strong {
   font:
-    650 16px/1 "Manrope",
+    650 16px/1 var(--display-font),
     sans-serif;
   letter-spacing: -0.3px;
 }
@@ -5172,7 +5235,7 @@ button {
 .leaderboard-board__header h2 {
   margin: 7px 0 0;
   font:
-    650 30px/1 "Manrope",
+    650 30px/1 var(--display-font),
     sans-serif;
   letter-spacing: -1.4px;
 }
@@ -5205,7 +5268,7 @@ button {
   background: var(--theme-surface-alt, #dfe8d0);
   color: var(--forest);
   font:
-    700 16px/1 "Manrope",
+    700 16px/1 var(--display-font),
     sans-serif;
 }
 .city-treemap {
@@ -5445,7 +5508,7 @@ button {
   background: rgba(var(--theme-surface-rgb, 255, 255, 255), 0.56);
   color: rgba(var(--theme-text-accent-rgb, 24, 60, 47), 0.58);
   font:
-    700 10px/1 "Manrope",
+    700 10px/1 var(--display-font),
     sans-serif;
 }
 .city-treemap__personal {
@@ -5470,7 +5533,7 @@ button {
 .city-treemap__name {
   max-width: 100%;
   font:
-    650 var(--city-title-size)/1.05 "Manrope",
+    650 var(--city-title-size)/1.05 var(--display-font),
     sans-serif;
   letter-spacing: -0.7px;
   overflow-wrap: anywhere;
@@ -5487,7 +5550,7 @@ button {
   gap: 4px;
   color: var(--theme-text-muted, #587568);
   font:
-    650 clamp(13px, 1.15vw, 18px)/1.2 "Manrope",
+    650 clamp(13px, 1.15vw, 18px)/1.2 var(--display-font),
     sans-serif;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -5644,7 +5707,7 @@ button {
 }
 .city-detail-total strong {
   font:
-    650 22px/1 "Manrope",
+    650 22px/1 var(--display-font),
     sans-serif;
   letter-spacing: -0.8px;
 }
@@ -5687,7 +5750,7 @@ button {
 .city-detail-list__rank {
   color: var(--theme-text-muted, #7e8b84);
   font:
-    650 12px/1 "Manrope",
+    650 12px/1 var(--display-font),
     sans-serif;
   text-align: center;
 }
@@ -5718,7 +5781,7 @@ button {
 }
 .city-detail-list__metric strong {
   font:
-    650 15px/1 "Manrope",
+    650 15px/1 var(--display-font),
     sans-serif;
 }
 .leaderboard-loading {
@@ -5759,7 +5822,7 @@ button {
 .leaderboard-empty h3 {
   margin: 14px 0 7px;
   font:
-    650 21px/1.2 "Manrope",
+    650 21px/1.2 var(--display-font),
     sans-serif;
 }
 .leaderboard-empty p {
@@ -5796,7 +5859,7 @@ button {
 }
 .leaderboard-privacy strong {
   font:
-    650 13px/1.2 "Manrope",
+    650 13px/1.2 var(--display-font),
     sans-serif;
 }
 .leaderboard-privacy p {
@@ -5872,7 +5935,7 @@ button {
 .explorer-profile__identity h2 {
   margin: 6px 0 0;
   font:
-    650 30px/1 "Manrope",
+    650 30px/1 var(--display-font),
     sans-serif;
   letter-spacing: -1.2px;
 }
@@ -5897,7 +5960,7 @@ button {
 .explorer-profile__summary strong {
   overflow: hidden;
   font:
-    650 17px/1.1 "Manrope",
+    650 17px/1.1 var(--display-font),
     sans-serif;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -5913,7 +5976,7 @@ button {
 .explorer-passport > div:first-child h3 {
   margin: 7px 0 18px;
   font:
-    650 23px/1.1 "Manrope",
+    650 23px/1.1 var(--display-font),
     sans-serif;
   letter-spacing: -0.7px;
 }
@@ -5988,7 +6051,7 @@ button {
 }
 .passport-badge > span:nth-child(2) strong {
   font:
-    650 13px/1.2 "Manrope",
+    650 13px/1.2 var(--display-font),
     sans-serif;
 }
 .passport-badge > span:nth-child(2) small {
@@ -6067,7 +6130,7 @@ button {
 .leaderboard-panel__header h2 {
   margin: 0;
   color: var(--forest);
-  font: 750 clamp(22px, 6vw, 29px)/1.15 "Manrope", sans-serif;
+  font: 750 clamp(22px, 6vw, 29px)/1.15 var(--display-font), sans-serif;
   letter-spacing: -0.035em;
 }
 .leaderboard-panel__header .leaderboard-panel__close {
@@ -6589,7 +6652,7 @@ button {
   position: absolute;
   z-index: 6;
   color: var(--forest);
-  background: var(--paper);
+  background: color-mix(in srgb, var(--paper) 98%, transparent);
   border: 1px solid rgba(var(--theme-border-rgb, 24, 60, 47), 0.1);
   box-shadow: 0 10px 35px #183c2f1c;
   left: 18px;
@@ -6599,21 +6662,22 @@ button {
   overflow-y: auto;
   overscroll-behavior: contain;
   border-radius: 24px;
-  padding: 20px;
+  padding: 16px;
   overflow-x: hidden;
 }
 .exploration-route-panel__heading {
+  margin: -8px -8px 0 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 66px;
+  grid-template-columns: minmax(0, 1fr) 88px;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 .exploration-route-panel__heading strong {
   display: block;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 17px;
+  font-size: 20px;
   line-height: 1.3;
 }
 .exploration-route-title {
@@ -6621,14 +6685,15 @@ button {
   flex: 1;
   min-width: 0;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 .exploration-route-back {
+  margin-left: -8px;
   display: grid;
   flex-shrink: 0;
   place-items: center;
-  width: 28px;
-  min-height: 32px;
+  width: 44px;
+  min-height: 44px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -6638,9 +6703,9 @@ button {
 .exploration-route-close {
   display: grid;
   place-items: center;
-  flex: 0 0 32px;
-  width: 32px;
-  min-height: 32px;
+  flex: 0 0 44px;
+  width: 44px;
+  min-height: 44px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -6649,7 +6714,7 @@ button {
   cursor: pointer;
 }
 .exploration-route-budget-label {
-  margin: 20px 0 9px;
+  margin: 16px 0 8px;
   color: var(--forest);
   font-size: 12px;
   font-weight: 700;
@@ -6663,7 +6728,7 @@ button {
 }
 .exploration-route-budgets button {
   flex: 1;
-  min-height: 38px;
+  min-height: 44px;
   border: 0;
   border-radius: 10px;
   background: transparent;
@@ -6677,20 +6742,20 @@ button {
 }
 .exploration-route-help,
 .exploration-route-notice p {
-  margin: 1px 0;
+  margin: 4px 0 14px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
 }
 .exploration-route-primary,
 .exploration-route-notice button {
   width: 100%;
-  min-height: 44px;
+  min-height: 48px;
   border: 0;
   border-radius: 14px;
   background: var(--forest);
   color: var(--paper);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -6756,13 +6821,13 @@ button {
 }
 .exploration-route-options strong {
   display: block;
-  font-size: 13px;
+  font-size: 15px;
 }
 .exploration-route-options small {
   display: block;
-  margin-top: 5px;
+  margin-top: 4px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
   line-height: 1.4;
 }
 .exploration-route-footnote,
@@ -6781,7 +6846,6 @@ button {
   .exploration-route-panel {
     left: 12px;
     width: calc(100vw - 24px);
-    padding: 16px 16px 12px;
   }
 }
 
@@ -6799,6 +6863,7 @@ button {
 
 .destination-search form {
   display: flex;
+  margin-top: 8px;
   gap: 8px;
 }
 .destination-search-field { position: relative; flex: 1; min-width: 0; }
@@ -6806,29 +6871,28 @@ button {
   width: 100%;
   min-width: 0;
   flex: 1;
-  min-height: 44px;
+  min-height: 48px;
   padding: 10px 55px 10px 12px;
   border: 1px solid var(--theme-border, #cdd8cb);
   border-radius: 12px;
   background: var(--theme-surface, #fffdf8);
   color: var(--forest);
   font: inherit;
-  font-size: 13px;
+  font-size: 16px;
 }
 .destination-search input::-webkit-search-cancel-button { -webkit-appearance: none; }
-.destination-search-clear { position: absolute; top: 0; right: 4px; min-height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
-.destination-search form > button {
-  padding: 10px 14px;
+.destination-search-clear {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
   border: 0;
-  border-radius: 12px;
-  background: var(--forest);
-  color: var(--paper);
-  font-weight: 700;
+  background: transparent;
+  color: var(--muted);
   cursor: pointer;
-}
-.destination-search form > button:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 .destination-search-results {
   display: grid;
@@ -6850,7 +6914,7 @@ button {
   display: block;
 }
 .destination-search-results strong {
-  font-size: 12px;
+  font-size: 15px;
 }
 .destination-search-results small {
   margin-top: 4px;
@@ -6858,8 +6922,8 @@ button {
   font-size: 10px;
 }
 .exploration-direct-summary {
-  margin-top: 18px;
-  padding-top: 16px;
+  margin-top: 8px;
+  padding-top: 8px;
   border-top: 1px solid var(--theme-border, #dce4d6);
 }
 .exploration-route-place {
@@ -6873,9 +6937,10 @@ button {
   flex-shrink: 0;
 }
 .exploration-route-caption {
-  margin: 10px 0 16px;
+  margin: 16px 0;
+  text-wrap: balance;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.5;
 }
 .exploration-route-caption strong {
@@ -6886,7 +6951,7 @@ button {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
-  margin: 12px 0 14px;
+  margin: 8px 0 16px;
 }
 .exploration-direct-estimates > div {
   display: flex;
@@ -6905,33 +6970,30 @@ button {
 }
 .exploration-direct-estimate-copy > span {
   display: block;
-  margin-bottom: 3px;
+  margin-bottom: 4px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 .exploration-direct-estimate-copy strong {
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 700;
 }
 .exploration-direct-estimate-copy small {
+  display: block;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
   white-space: nowrap;
 }
 .exploration-route-panel--destination .exploration-route-help {
-  margin: 10px 0 12px;
-}
-.exploration-route-panel--destination .exploration-direct-summary {
-  margin-top: 12px;
-  padding-top: 12px;
+  margin: 10px 0 0;
 }
 
 .exploration-route-destination {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 18px;
-  padding: 12px 0;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 0;
   border-top: 1px solid var(--theme-border, #dce4d6);
   border-bottom: 1px solid var(--theme-border, #dce4d6);
 }
@@ -6944,7 +7006,7 @@ button {
 }
 .exploration-route-destination small {
   display: block;
-  margin-bottom: 3px;
+  margin-bottom: 4px;
   font-size: 10px;
   color: var(--muted);
 }
@@ -6954,7 +7016,8 @@ button {
   overflow-wrap: anywhere;
 }
 .exploration-route-destination button {
-  min-height: 36px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0 2px;
   border: 0;
   background: transparent;
@@ -6966,7 +7029,7 @@ button {
 }
 .exploration-route-budgets small {
   display: block;
-  margin-top: 5px;
+  margin-top: 4px;
   font-size: 10px;
   font-weight: 400;
 }
@@ -6975,23 +7038,26 @@ button {
 }
 .exploration-route-budgets--time button {
   font-size: 11px;
-  white-space: nowrap;
+  padding: 4px 2px;
+  text-wrap: balance;
 }
 .exploration-route-budgets button:disabled {
   opacity: 0.45;
   cursor: default;
 }
-.exploration-route-heading-actions { display: grid; grid-template-columns: 32px 32px; align-items: center; gap: 2px; }
-.exploration-route-info-toggle { color: var(--muted); opacity: 0.55; }
+.exploration-route-panel:not(.exploration-route-panel--destination) .exploration-route-title strong { font-size: 17px; }
+.exploration-route-heading-actions { display: grid; grid-template-columns: 44px 44px; align-items: center; gap: 0; }
+.exploration-route-info-toggle { color: var(--muted); opacity: 1; }
 .exploration-route-info-toggle:hover, .exploration-route-info-toggle:focus-visible, .exploration-route-info-toggle[aria-expanded="true"] { opacity: 1; }
 .exploration-route-info { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--theme-surface-alt, #e6eadd); }
 .exploration-route-info .exploration-route-footnote { margin-top: 0; }
-.exploration-route-place .exploration-route-clear,
-.exploration-route-destination .exploration-route-clear {
+.exploration-route-place .exploration-route-clear {
   flex-shrink: 0;
+  min-height: 44px;
+  min-width: 44px;
   margin: 0;
   padding: 0;
-  font-size: 10px;
+  font-size: 13px;
   text-underline-offset: 3px;
 }
 .exploration-route-progress {
@@ -7043,7 +7109,7 @@ button {
 .destination-recent { margin-top: 10px; }
 .destination-recent-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .destination-recent-heading > strong { color: var(--muted); font-size: 11px; font-weight: 600; }
-.destination-recent-heading > button { min-height: 32px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 10px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.destination-recent-heading > button { min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 10px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .destination-recent .destination-search-results { margin-top: 0; gap: 0; }
 .destination-recent .destination-search-results button { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 8px 0; border: 0; border-radius: 0; background: transparent; }
 .destination-recent-row { min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
@@ -7167,13 +7233,15 @@ button {
 .journey-history-tools__clear:focus-visible { outline: 2px solid var(--theme-text-accent, #78903b); outline-offset: 2px; }
 
 .exploration-recap__map .map-highlight-legend { display: none; }
-.exploration-recap > .map-highlight-legend {
+.recap-tools .map-highlight-legend {
+  flex: 1;
+  min-width: 0;
   position: static;
   display: flex;
   flex-wrap: wrap;
   width: auto;
   max-width: none;
-  margin-top: 10px;
+  margin: 0;
   padding: 0;
   background: none;
   backdrop-filter: none;
@@ -7470,9 +7538,12 @@ button {
     animation: discovery-pulse 800ms ease-out both;
     pointer-events: none;
   }
-  .map-actions button, .onboarding-next, .map-sheet button { transition: transform 160ms ease; }
-  .map-actions button:active, .discovery-control:active, .onboarding-next:active, .map-sheet button:active { transform: scale(0.95); }
-  .active-journey-metrics, .journey-card--guest { animation: sheet-up 240ms ease-out both; }
+  :where(.map-actions, .onboarding, .map-sheet, .exploration-route-panel, .sign-in-sheet, .exploration-recap) button {
+    transition: transform var(--motion-press) ease, background-color var(--motion-selection) ease;
+  }
+  :where(.map-actions, .onboarding, .map-sheet, .exploration-route-panel, .sign-in-sheet, .exploration-recap) button:active:not(:disabled),
+  .discovery-control:active { transform: scale(0.96); }
+  .active-journey-metrics { animation: sheet-up var(--motion-sheet) var(--ease-sheet) both; }
 }
 @keyframes discovery-pulse {
   from { transform: scale(1); opacity: 0.6; }
@@ -7480,6 +7551,16 @@ button {
 }
 @media (prefers-reduced-motion: reduce) {
   .map-sheet::backdrop, .map-sheet .coverage-sheet, .map-sheet .exploration-recap__headline { animation: none; }
-  .tracking-notice span { animation: none; }
+  .tracking-notice span, .sheet, .sheet-backdrop, .exploration-route-panel, .auth-entry__email { animation: none; }
   .discovery-control { transition: none; }
+}
+
+.exploration-route-options .route-new-ground { color: var(--theme-text-accent, #41631c); font-weight: 700; }
+.exploration-route-options button > span:last-child { max-width: 58%; }
+.exploration-route-panel :focus-visible, .sign-in-sheet :focus-visible {
+  outline: 2px solid var(--forest);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .exploration-route-panel, .auth-entry__email { animation: exploration-recap-reveal var(--motion-sheet) var(--ease-sheet); }
 }

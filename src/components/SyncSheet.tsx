@@ -592,6 +592,13 @@ export function SyncSheet({
       .finally(() => setGpxImportPending(false));
   };
 
+  const tourButton = (
+    <button type="button" className="account-settings-link" data-testid="profile-tour" onClick={onTourOpen}>
+      <span className="account-settings-link__mark" aria-hidden="true"><InfoIcon size={18} /></span>
+      <span><strong>{t("Show me around")}</strong></span>
+      <ChevronIcon size={16} />
+    </button>
+  );
   return (
     <div
       className={`sheet-backdrop profile-backdrop${keyboardInset ? " sheet-backdrop--keyboard" : ""}`}
@@ -628,7 +635,7 @@ export function SyncSheet({
         </div>
       )}
       <section
-        className="sheet"
+        className={user ? "sheet" : "sheet sign-in-sheet"}
         onClick={(event) => event.stopPropagation()}
         aria-modal="true"
         role="dialog"
@@ -642,22 +649,11 @@ export function SyncSheet({
         >
           <XIcon />
         </button>
-        <div className="eyebrow">
-          {user ? t("Account & sync") : t("Private by design")}
-        </div>
-        {!user && (
-          <div className="sync-privacy-subtitle">
-            <span />  {t("Your recorded discoveries stay private to your account.")} </div>
-        )}
-        <h2 id="sync-title">
-          {user ? t("Profile") : t("Carry your map everywhere.")}
-        </h2>
-        <p>
-          {user
-            ? t("Your private discoveries, progress, and account settings in one place.")
-            : t("Sign in or create an account to sync your discoveries.")}
-        </p>
-        {!user && <div className="sync-language-setting"><LanguageButton onClick={() => setLanguageSheetOpen(true)} /></div>}
+        {user && <div className="eyebrow">{t("Account & sync")}</div>}
+        <h2 id="sync-title">{user ? t("Profile") : t("Make this map yours")}</h2>
+        <p>{user
+          ? t("Your private discoveries, progress, and account settings in one place.")
+          : t("Browse the map as a guest. Sign in to record journeys and reveal new streets.")}</p>
         {languageSheetOpen && <LanguageSettings onBack={() => setLanguageSheetOpen(false)} onClose={() => { setLanguageSheetOpen(false); onClose(); }} />}
         {authLoading ? (
           <div className="account-loading" role="status">{t("Checking your account…")}</div>
@@ -1568,18 +1564,24 @@ export function SyncSheet({
             <button type="button" className="account-feedback-button" data-testid="profile-feedback" onClick={onFeedbackOpen}>{t("Share feedback")}</button>
           </div>
         </section>}
-        {!user && isSyncConfigured && (
-          <button type="button" className="account-settings-link" data-testid="profile-leaderboard-open" onClick={onLeaderboardOpen}>
-            <span className="account-settings-link__mark" aria-hidden="true"><LeaderboardIcon size={18} /></span>
-            <span><strong>{t("Leaderboard")}</strong></span>
-            <ChevronIcon size={16} />
-          </button>
+        {!user && (
+          <details className="sign-in-options">
+            <summary data-testid="guest-options">
+              {t("Settings")}
+              <ChevronIcon size={16} />
+            </summary>
+            <LanguageButton onClick={() => setLanguageSheetOpen(true)} />
+            {tourButton}
+            {isSyncConfigured && (
+              <button type="button" className="account-settings-link" data-testid="profile-leaderboard-open" onClick={onLeaderboardOpen}>
+                <span className="account-settings-link__mark" aria-hidden="true"><LeaderboardIcon size={18} /></span>
+                <span><strong>{t("Leaderboard")}</strong></span>
+                <ChevronIcon size={16} />
+              </button>
+            )}
+          </details>
         )}
-        <button type="button" className="account-settings-link" data-testid="profile-tour" onClick={onTourOpen}>
-          <span className="account-settings-link__mark" aria-hidden="true"><InfoIcon size={18} /></span>
-          <span><strong>{t("Show me around")}</strong></span>
-          <ChevronIcon size={16} />
-        </button>
+        {user && tourButton}
         <nav className="account-legal-links" aria-label={t("Legal and support")}>
           <a href="/privacy-policy.html">{t("Privacy Policy")}</a>
           <span aria-hidden="true">·</span>

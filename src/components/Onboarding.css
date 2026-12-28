@@ -7,7 +7,7 @@
 .onboarding-header button { background: transparent; font-size: 13px; color: var(--muted); }
 .onboarding-art { position: relative; width: 100%; min-height: 0; height: 100%; display: grid; place-items: center; padding: 8px 0; overflow: hidden; }
 .onboarding-art > svg { display: block; width: 115%; height: 100%; max-height: 40dvh; }
-.onboarding h1 { font-family: Manrope, sans-serif; font-size: clamp(26px, 7vw, 34px); line-height: 1.16; letter-spacing: -.04em; text-wrap: balance; margin: 0 0 12px; outline: none; }
+.onboarding h1 { font-family: var(--display-font), sans-serif; font-size: clamp(26px, 7vw, 34px); line-height: 1.16; letter-spacing: -.04em; text-wrap: balance; margin: 0 0 12px; outline: none; }
 .onboarding-description { font-size: 16px; line-height: 1.45; margin: 0; }
 .onboarding-caption { font-size: 13px; line-height: 1.5; color: var(--muted); margin: 10px 0 0; }
 .onboarding-footer { padding-top: 4px; min-height: 136px; }

@@ -1,4 +1,5 @@
 import { discoveryCellsFromPoints, discoveryJourneyMetrics, mergeRoutePoints } from "./geo";
+import type { DiscoveryJourneyRoute } from "./geo";
 import type { Coordinate, DiscoveryCell, PendingWalk } from "./types";
 
 export type JourneyRecapRoute = {
@@ -17,6 +18,11 @@ export function createJourneyRecapRoute(history: Coordinate[], completed: Pendin
   const journey = discoveryJourneyMetrics(mergeRoutePoints(history, points))
     .find(candidate => candidate.journeyId === completed.id);
   if (!journey) throw new Error(`Could not prepare recap geometry for journey ${completed.id}.`);
+  return recapRouteFromJourney(journey);
+}
+
+export function recapRouteFromJourney(journey: DiscoveryJourneyRoute): JourneyRecapRoute {
+  if (journey.points.length < 2) throw new RangeError("A recap needs at least two recorded points.");
   const first = journey.points[0];
   const bounds = journey.points.reduce((current, point) => ({
     west: Math.min(current.west, point.lng), east: Math.max(current.east, point.lng),

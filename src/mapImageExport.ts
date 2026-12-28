@@ -4,8 +4,8 @@ import { Directory, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 
 /** Native exports remain in the OS-managed cache so receiving apps can finish reading them. */
-export async function saveReliefImage(blob: Blob, cityName: string): Promise<"saved" | "cancelled"> {
-  const filename = `${cityName.replace(/[^\p{L}\p{N}-]+/gu, "-")}-hecate.png`;
+export async function saveMapImage(blob: Blob, name: string): Promise<"saved" | "cancelled"> {
+  const filename = `${name.replace(/[^\p{L}\p{N}-]+/gu, "-")}-hecate.png`;
   if (Capacitor.isNativePlatform()) {
     const data = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -16,7 +16,7 @@ export async function saveReliefImage(blob: Blob, cityName: string): Promise<"sa
       };
       reader.readAsDataURL(blob);
     });
-    const path = `relief-${crypto.randomUUID()}/${filename}`;
+    const path = `map-${crypto.randomUUID()}/${filename}`;
     const file = await Filesystem.writeFile({ path, data, directory: Directory.Cache, recursive: true });
     try {
       await Share.share({ files: [file.uri] });

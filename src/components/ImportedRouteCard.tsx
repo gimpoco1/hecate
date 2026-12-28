@@ -1,4 +1,5 @@
-import { currentLanguage, formatNumber, t, useAppTranslation } from "../i18n";
+import { formatDistance } from "../distanceFormat";
+import { currentLanguage, t, useAppTranslation } from "../i18n";
 import type { GpxImportedRoute } from "./SyncSheet";
 import { RouteIcon } from "./Icons";
 
@@ -6,10 +7,6 @@ type Props = {
   route: GpxImportedRoute;
   onShowMap: (routeId: string) => void;
 };
-
-function formatDistance(distanceKm: number): string {
-  return distanceKm < 1 ? `${Math.round(distanceKm * 1000)} m` : `${formatNumber(distanceKm, distanceKm < 10 ? 2 : 1)} km`;
-}
 
 export function ImportedRouteCard({ route, onShowMap }: Props) {
   useAppTranslation();

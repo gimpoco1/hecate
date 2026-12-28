@@ -24,9 +24,9 @@ export function restartOnboarding(): void {
   window.dispatchEvent(new Event(RESTART_EVENT));
 }
 const pages = [
-  { kind: "discover", title: "Discover your world", description: "Explore on foot or by bike. Reveal new streets with every journey.", caption: null },
+  { kind: "discover", title: "Discover your world", description: "Explore on foot or by bike. Reveal new streets with every journey.", caption: "Sign in to start discovering" },
   { kind: "location", title: "Find your starting point", description: "See where you are and record the journeys you choose to start.", caption: "Optional. You choose when to record." },
-] as const satisfies readonly { kind: IntroArtworkKind; title: string; description: string; caption: string | null }[];
+] as const satisfies readonly { kind: IntroArtworkKind; title: string; description: string; caption: string }[];
 
 export function Onboarding({ children }: { children: ReactNode }) {
   useAppTranslation();
@@ -135,7 +135,7 @@ export function Onboarding({ children }: { children: ReactNode }) {
         <section key={page.title} className="onboarding-copy" aria-labelledby="onboarding-title">
           <h1 id="onboarding-title" tabIndex={-1} ref={heading}>{t(page.title)}</h1>
           <p className="onboarding-description">{t(page.description)}</p>
-          {page.caption && locationResult !== false && <p className="onboarding-caption">{t(page.caption)}</p>}
+          {(page.kind === "discover" || locationResult !== false) && <p className="onboarding-caption">{t(page.caption)}</p>}
           {page.kind === "location" && locationResult === false && <p className="onboarding-warning" role="status"><PermissionWarningIcon />{t("You can enable this later in Settings.")}</p>}
           {permissionError && <p className="onboarding-permission-error onboarding-warning" role="alert"><PermissionWarningIcon />{permissionError}</p>}
         </section>

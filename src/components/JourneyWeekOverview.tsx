@@ -1,3 +1,4 @@
+import { formatDistance } from "../distanceFormat";
 import type { ReactNode } from "react";
 import { mdiCalendarOutline } from "@mdi/js";
 import { formatElapsedDuration } from "../durationFormat";
@@ -17,10 +18,6 @@ type Props = {
   onClearSelection: (() => void) | null;
   renderTotals: (summary: JourneyActivityTotals, label: string) => ReactNode;
 };
-
-function formatDistance(distanceKm: number): string {
-  return distanceKm < 1 ? `${Math.round(distanceKm * 1000)} m` : `${formatNumber(distanceKm, distanceKm < 10 ? 2 : 1)} km`;
-}
 
 export function JourneyWeekOverview({ journeys, weekStart, selectedDay, onWeekChange, onDaySelect, onDateSelect, onClearSelection, renderTotals }: Props) {
   useAppTranslation();

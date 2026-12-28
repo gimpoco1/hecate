@@ -45,6 +45,8 @@
     "@capacitor/keyboard": "^8.0.6",
     "@capacitor/local-notifications": "^8.3.1",
     "@capacitor/share": "^8.0.3",
+    "@fontsource-variable/dm-sans": "^6.0.0",
+    "@fontsource-variable/manrope": "^6.0.0",
     "@mapbox/vector-tile": "^3.0.0",
     "@mdi/js": "^7.4.47",
     "@supabase/supabase-js": "^2.57.4",
