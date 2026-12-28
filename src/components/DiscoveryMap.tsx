@@ -384,6 +384,7 @@ export const DiscoveryMap = memo(function DiscoveryMap({
       if (themeRef.current === "dark" || initialReward !== "standard")
         applyMapAppearance(map, baseStyleRef.current, themeRef.current, initialReward);
       map.setProjection({ type: "globe" });
+      map.setSky({ "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.38, 4, 0] });
       const fogLayer = new DiscoveryFogLayer(
         stateRef.current.geometry,
         stateRef.current.mode,

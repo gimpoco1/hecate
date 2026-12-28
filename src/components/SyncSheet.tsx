@@ -1,3 +1,5 @@
+import { HealthSetting } from "./JourneyHealth";
+import { clearHealthPreference, type HealthPreference } from "../journeyHealth";
 import type { PersonalAchievementId } from "../achievements";
 import type { RewardState, MapReward } from "../goalRewards";
 import { ImportedRouteCard } from "./ImportedRouteCard";
@@ -53,6 +55,7 @@ import type {
 } from "../activityNotifications";
 
 type Props = {
+  healthPreference: HealthPreference | null;
   mapRewards: RewardState;
   highlightedMapReward: MapReward | null;
   onRequiredAchievementOpen: (id: PersonalAchievementId) => void;
@@ -170,6 +173,7 @@ function writeGpxImportHistory(userId: string, routes: GpxImportedRoute[]) {
 }
 
 export function SyncSheet({
+  healthPreference,
   mapRewards,
   highlightedMapReward,
   onRequiredAchievementOpen,
@@ -501,7 +505,10 @@ export function SyncSheet({
         return;
       }
 
-      if (user) clearReminderPreference(user.id);
+      if (user) {
+        clearReminderPreference(user.id);
+        clearHealthPreference(user.id);
+      }
       await supabase.auth.signOut({ scope: "local" });
       setUser(null);
       setConfirmingDelete(false);
@@ -855,6 +862,7 @@ export function SyncSheet({
                   <ChevronIcon size={16} strokeWidth={2.3} />
                 </button>
                 <LanguageButton onClick={() => setLanguageSheetOpen(true)} />
+                {healthPreference && <HealthSetting preference={healthPreference} />}
                 <button
                   type="button"
                   className="account-settings-link"

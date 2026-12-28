@@ -542,13 +542,14 @@ button {
   right: 0;
   bottom: 0;
   width: 100%;
-  --journey-collapsed-height: 108px;
+  --journey-header-height: 64px;
+  --journey-collapsed-height: calc(var(--journey-header-height) + 44px);
   --journey-height: max(var(--journey-collapsed-height), 56dvh);
   height: var(--journey-height);
   min-height: var(--journey-collapsed-height);
   display: grid;
   grid-template-columns: minmax(0, 1fr) 48px;
-  grid-template-rows: 64px minmax(0, 1fr);
+  grid-template-rows: var(--journey-header-height) minmax(0, 1fr);
   align-items: center;
   gap: 8px 14px;
   background: var(--theme-surface-warm, #faf8f2);
@@ -633,10 +634,6 @@ button {
   align-items: center;
   gap: 15px;
   margin-top: 3px;
-}
-.journey-card__summary--tracking > .eyebrow {
-  text-transform: uppercase;
-  letter-spacing: 0.2px;
 }
 .active-journey-metrics {
   width: 100%;
@@ -1649,7 +1646,7 @@ button {
   gap: 12px;
   margin-bottom: 10px;
 }
-.journey-global-stats h3 {
+.journey-global-stats h3, .journey-health h3 {
   margin: 0;
   color: var(--forest);
   font-size: 13px;
@@ -2130,7 +2127,7 @@ button {
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
-.exploration-recap__progress progress {
+:is(.exploration-recap__progress, .neighborhood-progress) progress {
   width: 100%;
   height: 6px;
   border-radius: 6px;
@@ -2138,8 +2135,8 @@ button {
   overflow: hidden;
   accent-color: var(--forest);
 }
-.exploration-recap__progress progress::-webkit-progress-bar { background: var(--theme-surface-alt, #e2e8dd); }
-.exploration-recap__progress progress::-webkit-progress-value { background: var(--forest); }
+:is(.exploration-recap__progress, .neighborhood-progress) progress::-webkit-progress-bar { background: var(--theme-surface-alt, #e2e8dd); }
+:is(.exploration-recap__progress, .neighborhood-progress) progress::-webkit-progress-value { background: var(--forest); }
 .exploration-recap__date { color: var(--muted); font-size: 13px; margin-top: 14px; }
 .journey-history-recap {
   display: flex;
@@ -2399,7 +2396,10 @@ button {
       rotate(45deg) scale(0.7);
   }
 }
+.active-journey-metrics > div:last-child { padding-right: 0; }
+.active-journey-metrics .tracking-notice { font-weight: inherit; gap: 5px; }
 .tracking-notice span {
+  margin-left: 4px;
   flex-shrink: 0;
   width: 7px;
   height: 7px;
@@ -6779,8 +6779,8 @@ button {
 .navigation-simulation button, .navigation-simulation select { min-height: 44px; border: 1px solid var(--theme-border, #dce4d6); border-radius: 9px; padding: 0 10px; background: transparent; color: var(--forest); font: inherit; font-size: 12px; cursor: pointer; }
 .navigation-simulation label { font-size: 12px; }
 .app-shell--navigation-preview .map-actions { top: auto; bottom: calc(env(safe-area-inset-bottom) + 160px); transform: none; }
-.journey-card--navigating { --journey-collapsed-height: 168px; grid-template-rows: 64px auto minmax(0, 1fr); }
-.journey-card--navigating[data-expanded="true"] { grid-template-rows: 64px auto minmax(0, 1fr); }
+.journey-card--navigating { --journey-collapsed-height: calc(var(--journey-header-height) + 104px); grid-template-rows: var(--journey-header-height) auto minmax(0, 1fr); }
+.journey-card--navigating[data-expanded="true"] { grid-template-rows: var(--journey-header-height) auto minmax(0, 1fr); }
 .journey-card--navigating .journey-overview { grid-row: 3; }
 .navigation-turn { grid-column: 1 / -1; grid-row: 2; display: flex; flex-direction: column; gap: 6px; width: 100%; padding-top: 2px; color: var(--forest); }
 .navigation-turn__maneuver { display: flex; align-items: center; gap: 12px; }
@@ -7564,3 +7564,138 @@ button {
 @media (prefers-reduced-motion: no-preference) {
   .exploration-route-panel, .auth-entry__email { animation: exploration-recap-reveal var(--motion-sheet) var(--ease-sheet); }
 }
+
+.globe-city {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.globe-city[style*="opacity: 0;"] { visibility: hidden; }
+.globe-city::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid #183c2f;
+  background: #d9f26a;
+  box-shadow: 0 0 0 5px #d9f26a55, 0 0 16px #b8db39;
+}
+.globe-summary {
+  position: absolute;
+  z-index: 3;
+  bottom: max(106px, calc(env(safe-area-inset-bottom) + 88px));
+  inset-inline: 0;
+  margin: auto;
+  display: flex;
+  justify-content: center;
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  border-radius: 20px;
+  padding: 14px 0;
+  background: color-mix(in srgb, var(--paper) 90%, transparent);
+  backdrop-filter: blur(14px);
+  pointer-events: none;
+}
+.globe-summary div { display: flex; flex-direction: column-reverse; gap: 4px; padding-inline: clamp(12px, 4vw, 24px); text-align: center; }
+.globe-summary div + div { border-inline-start: 1px solid var(--theme-border, #dce4d6); }
+.globe-summary dt { font-size: 12px; color: var(--muted); }
+.globe-summary dd { margin: 0; font: 700 18px var(--display-font), sans-serif; white-space: nowrap; }
+@media (max-height: 520px) and (orientation: landscape) {
+  .globe-summary { inset: auto auto 18px 18px; }
+  .app-shell .map-actions.map-actions--globe { inset: auto 18px 18px auto; }
+}
+
+.neighborhood-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--theme-surface-alt, #e9ede7);
+}
+.neighborhood-progress p { margin-top: 4px; font-size: 12px; }
+.neighborhood-progress > strong { font: 700 22px var(--display-font), sans-serif; }
+.neighborhood-progress progress { grid-column: 1 / -1; }
+.monthly-discovery__days {
+  display: flex;
+  gap: 3px;
+  align-items: end;
+  height: 48px;
+  margin-top: 16px;
+}
+.monthly-discovery__days span {
+  flex: 1;
+  background: var(--forest);
+  border-radius: 4px;
+  transform-origin: bottom;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .monthly-discovery__days span { animation: discovery-grow var(--motion-sheet) var(--ease-sheet); }
+}
+@keyframes discovery-grow { from { transform: scaleY(0); } }
+.monthly-discovery__label { margin-top: 16px; font-size: 12px; color: var(--muted); }
+.neighborhood-progress progress::-webkit-progress-bar { background: var(--paper); }
+.app-shell--globe > .map-stage :is(.user-marker, .favorite-marker, .journey-endpoint) { visibility: hidden; }
+.walking-personal-bests .journey-history-recap { gap: 6px; font-size: 13px; text-align: left; }
+.first-street {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 16px 18px;
+  border: none;
+  border-radius: 18px;
+  text-align: left;
+  background: var(--forest);
+  color: var(--paper);
+  cursor: pointer;
+}
+.first-street strong { display: block; margin-bottom: 4px; font-size: 16px; }
+.first-street small { font-size: 12px; }
+.first-street svg { flex-shrink: 0; }
+.first-street-marker {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #183c2f;
+  color: #d9f26a;
+  box-shadow: 0 0 0 3px #ffffffbb;
+}
+.first-street-focus {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 44px;
+  margin: 4px auto 0;
+  border: none;
+  background: transparent;
+  color: var(--forest);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.journey-health .exploration-recap__details {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  font-variant-numeric: tabular-nums;
+}
+.journey-overview .journey-health { margin-bottom: 20px; }
+.journey-overview .journey-health dl {
+  margin-top: 10px;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--theme-surface-alt, #e9ede7);
+}
+.journey-overview .journey-health dd { font-size: 19px; }
+.exploration-recap .journey-health { margin-bottom: 14px; }
+.health-status { font-size: 12px; color: var(--muted); line-height: 1.5; }

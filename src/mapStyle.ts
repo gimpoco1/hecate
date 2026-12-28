@@ -33,6 +33,9 @@ export function patchMapStyle(style: StyleSpecification): StyleSpecification {
   return {
     ...style,
     layers: style.layers.map((layer) => {
+      if (layer.type === "symbol" && (layer["source-layer"] === "place" || layer["source-layer"] === "water_name") && (layer.minzoom ?? 0) < 2 && layer.id !== "label_other") {
+        return { ...layer, minzoom: 2 };
+      }
       if (layer.id === "label_other" && layer.type === "symbol") {
         return {
           ...layer,

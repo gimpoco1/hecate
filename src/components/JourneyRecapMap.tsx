@@ -15,6 +15,7 @@ import { DiscoveryMap } from "./DiscoveryMap";
 import { MapHighlightLegend } from "./MapHighlightLegend";
 
 type Props = {
+  firstStreet: Coordinate | null;
   reward: MapReward;
   route: JourneyRecapRoute;
   points: Coordinate[];
@@ -26,7 +27,7 @@ type Props = {
 
 const ignoreZoom = (): void => undefined;
 
-export function JourneyRecapMap({ reward, route, points, cells, newGroundKm, travelledKm, duration }: Props) {
+export function JourneyRecapMap({ firstStreet, reward, route, points, cells, newGroundKm, travelledKm, duration }: Props) {
   useAppTranslation();
   const mapRef = useRef<MapLibreMap | null>(null);
   const [ready, setReady] = useState(false);
@@ -34,6 +35,17 @@ export function JourneyRecapMap({ reward, route, points, cells, newGroundKm, tra
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const native = Capacitor.isNativePlatform();
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !firstStreet) return;
+    const element = document.createElement("span");
+    element.className = "first-street-marker";
+    element.textContent = "✦";
+    element.title = t("Your first discovery");
+    const marker = new Marker({ element, anchor: "bottom", offset: [0, -9] }).setLngLat(firstStreet).addTo(map);
+    return () => { marker.remove(); };
+  }, [firstStreet, ready]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -82,6 +94,10 @@ export function JourneyRecapMap({ reward, route, points, cells, newGroundKm, tra
         onZoomChange={ignoreZoom} mapRef={mapRef} onReady={() => setReady(true)}
         initialBounds={[[route.bounds.west, route.bounds.south], [route.bounds.east, route.bounds.north]]} />
     </div>
+    {firstStreet && <button className="first-street-focus" type="button" data-testid="first-street-focus" disabled={!ready}
+      onClick={() => mapRef.current?.easeTo({ center: firstStreet, zoom: 17, duration: 450 })}>
+      <span aria-hidden="true">✦</span> {t("Your first discovery")}
+    </button>}
     <div className="recap-tools">
       <MapHighlightLegend reward={reward} points={route.points} newGroundSegments={route.newGroundSegments} />
       {travelledKm > 0 && <button type="button" aria-label={t("Replay journey")} aria-pressed={playing} data-testid="recap-replay"

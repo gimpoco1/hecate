@@ -19,6 +19,7 @@ describe("GlobalMilestonesSheet", () => {
   it("renders as a dedicated dialog when open", () => {
     const markup = renderToStaticMarkup(
       <GlobalMilestonesSheet
+        journeys={[]} onRecap={() => undefined}
         open
         discoveryDistance={20}
         travelledKm={42.2}
@@ -48,6 +49,7 @@ describe("GlobalMilestonesSheet", () => {
   it("does not render while closed", () => {
     const markup = renderToStaticMarkup(
       <GlobalMilestonesSheet
+        journeys={[]} onRecap={() => undefined}
         open={false}
         discoveryDistance={0}
         travelledKm={42.2}

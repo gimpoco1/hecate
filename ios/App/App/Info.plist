@@ -45,8 +45,8 @@
 	<string>Hecate uses background location during a journey you start, or when you enable discovery reminders, to suggest recording a journey through new areas. Reminder locations are not saved to your map or account.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Hecate uses your location to show your position, map the places you explore during a journey, and suggest recording when discovery reminders are enabled.</string>
-	<key>NSMotionUsageDescription</key>
-	<string>Hecate uses motion activity to manage GPS checks for discovery reminders. Motion activity is not saved or synced.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Show daily steps and each journey’s steps and active calories. These values stay on this device.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

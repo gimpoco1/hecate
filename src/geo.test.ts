@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { discoveredAreaKm2, discoveredCellDistanceKm, discoveredDistanceKm, discoveryCellCenter, discoveryCellsFromPoints, discoveryJourneyMetrics, discoveryJourneyMetricsByRegion, distanceKm, isUsableGpsPoint, mergeRoutePoints, metersToPixels, pointToDiscoveryCell, routeDistanceKm, shouldRecordPoint, splitRoute } from "./geo";
+import { neighborhoodCoverage, discoveredAreaKm2, discoveredCellDistanceKm, discoveredDistanceKm, discoveryCellCenter, discoveryCellsFromPoints, discoveryJourneyMetrics, discoveryJourneyMetricsByRegion, distanceKm, isUsableGpsPoint, mergeRoutePoints, metersToPixels, pointToDiscoveryCell, routeDistanceKm, shouldRecordPoint, splitRoute } from "./geo";
 
 describe("discovery route geometry", () => {
   const a = { lng: 2.17, lat: 41.38, recordedAt: 1_000, accuracy: 5 };
   const b = { lng: 2.171, lat: 41.38, recordedAt: 20_000, accuracy: 5 };
+
+  it("measures nearby ground once and excludes distant discoveries", () => {
+    const local = pointToDiscoveryCell(a);
+    const distant = pointToDiscoveryCell({ ...a, lng: a.lng + 1 });
+    expect(neighborhoodCoverage([local, local, distant], a))
+      .toBeCloseTo(100 * discoveredAreaKm2([local]) / (Math.PI * 0.5 ** 2));
+    expect(neighborhoodCoverage([distant], a)).toBe(0);
+  });
 
   it("highlights the exact credited distance when new ground lies beside a familiar route", () => {
     const known = [

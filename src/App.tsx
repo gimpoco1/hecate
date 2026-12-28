@@ -1,4 +1,6 @@
 import { formatDistance } from "./distanceFormat";
+import { DailySteps, HealthSetting, JourneyHealth } from "./components/JourneyHealth";
+import { useHealthPreference } from "./journeyHealth";
 import { MapSheet } from "./components/MapSheet";
 import { OnboardingLocationContext } from "./onboardingLocation";
 import { restartOnboarding } from "./components/Onboarding";
@@ -10,7 +12,7 @@ import { useOnboardingTour } from "./onboardingTour";
 import { loadMapRewards, saveMapRewards, unlockMapRewards, type RewardState, type MapReward } from "./goalRewards";
 import { WeeklyJourneyActivity } from "./components/WeeklyJourneyActivity";
 import { createJourneyRecapRoute, recapRouteFromJourney, type JourneyRecapRoute } from "./journeyRecap";
-import { journeyWeekStart, type JourneyHistoryEntry, type JourneyHistoryFilters } from "./journeyHistory";
+import { discoveryRecords, journeyWeekStart, type JourneyHistoryEntry, type JourneyHistoryFilters } from "./journeyHistory";
 import { formatElapsedDuration } from "./durationFormat";
 import { JourneyHistory } from "./components/JourneyHistory";
 import { JourneyRecapMap } from "./components/JourneyRecapMap";
@@ -103,6 +105,8 @@ import {
   preferredCityForView,
   type CityBoundary,
 } from "./city";
+import { NeighborhoodProgress } from "./components/NeighborhoodProgress";
+import { DiscoveryGlobe, globeZoom } from "./components/DiscoveryGlobe";
 import { DiscoveryMap } from "./components/DiscoveryMap";
 import { CityKeepsake } from "./components/CityKeepsake";
 import { requestDeviceHeadingPermission } from "./deviceHeading";
@@ -509,6 +513,9 @@ export function saveCachedDiscoveryProgress(
 }
 
 type JourneyDetailsProps = {
+  healthSource: string | null;
+  activeStartedAt: number | null;
+  healthVisible: boolean;
   journeys: JourneyHistoryEntry[];
   onJourneyDayOpen: (day: number) => void;
   accountUserId: string;
@@ -526,6 +533,9 @@ type JourneyDetailsProps = {
 };
 
 const JourneyDetails = memo(function JourneyDetails({
+  healthSource,
+  activeStartedAt,
+  healthVisible,
   journeys,
   onJourneyDayOpen,
   accountUserId,
@@ -548,6 +558,10 @@ const JourneyDetails = memo(function JourneyDetails({
       aria-label={t("Walking overview")}
       aria-hidden={!expanded}
     >
+      {healthSource && activeStartedAt !== null && (
+        <JourneyHealth key={activeStartedAt} startedAt={activeStartedAt} finishedAt={null}
+          visible={expanded && healthVisible} source={healthSource} />
+      )}
       <section
         className="journey-global-stats"
         aria-labelledby="journey-global-stats-title"
@@ -575,6 +589,7 @@ const JourneyDetails = memo(function JourneyDetails({
             <dt>{t("Time active today")}</dt>
             <dd>{formatElapsedDuration(todayActiveTimeMs)}</dd>
           </div>
+          {healthSource && <DailySteps visible={expanded && healthVisible} />}
           <div>
             <dt>{t("Current streak")}</dt>
             <dd>{formatStreakDays(currentStreakDays)}</dd>
@@ -887,9 +902,11 @@ export default function App() {
     () => document.visibilityState === "visible",
   );
   const [iosAppActive, setIosAppActive] = useState(false);
+  const healthPreference = useHealthPreference(accountUserId);
+  const healthVisible = documentVisible && (Capacitor.getPlatform() !== "ios" || iosAppActive);
   const trackingStateRef = useRef<TrackingState>(tracking);
   trackingStateRef.current = tracking;
-  const [zoom, setZoom] = useState(initialLocation ? 14 : 1.35);
+  const [zoom, setZoom] = useState(() => initialLocation ? 14 : globeZoom());
   const [syncOpen, setSyncOpen] = useState(false);
   const [leaderboardOpenError, setLeaderboardOpenError] = useState<LeaderboardDestination | "public" | null>(null);
   const openLeaderboard = (destination: LeaderboardDestination): void => {
@@ -1160,6 +1177,11 @@ export default function App() {
   const lastPointRef = useRef<Coordinate | undefined>(undefined);
   const activeWalkRef = useRef<ActiveWalk | null>(null);
   const journeyHistory = useMemo(() => historyEntries.filter(journey => journey.points.length >= 2 && journey.journeyId !== activeWalkRef.current?.id).sort((a, b) => b.startedAt - a.startedAt), [historyEntries, tracking]);
+  const firstStreet = useMemo(() => {
+    if (!explorationSummary) return null;
+    const { first } = discoveryRecords(journeyHistory);
+    return first?.journeyId === explorationSummary.walkId ? first.newGroundSegments[0][0] : null;
+  }, [journeyHistory, explorationSummary]);
   const journeyActivityQueueRef = useRef<Promise<void>>(Promise.resolve());
   const lastJourneyActivityUpdateRef = useRef(0);
   const [requestedJourneyStopId, setRequestedJourneyStopId] = useState<
@@ -1983,6 +2005,9 @@ export default function App() {
           b.percentage - a.percentage || a.city.name.localeCompare(b.city.name),
       );
   }, [discoveryProgress.cityMetrics, progressCities]);
+  const exploredCities = useMemo(() => cityProgresses
+    .filter(progress => progress.percentage > 0 || progress.distance > 0)
+    .map(progress => progress.city), [cityProgresses]);
   const activeCityProgress = activeCity
     ? cityProgresses.find(({ city }) => city.id === activeCity.id)
     : null;
@@ -3424,6 +3449,7 @@ export default function App() {
   }, [onZoomChange]);
 
   const focusOnUserPoint = (point: Coordinate) => {
+    initialMapFocusUserRef.current = accountUserId ?? "__anonymous__";
     followCameraEnabledRef.current = true;
     setFollowingUser(true);
     stopFollowCameraAnimation();
@@ -3449,20 +3475,30 @@ export default function App() {
   useEffect(() => {
     const focusIdentity = accountUserId ?? "__anonymous__";
     const map = mapRef.current;
-    if (!map || initialMapFocusUserRef.current === focusIdentity || !currentPoint || !followCameraEnabledRef.current)
+    if (!map || initialMapFocusUserRef.current === focusIdentity || !followCameraEnabledRef.current)
       return;
+    if (!currentPoint) {
+      // Resume at the last recorded destination without treating it as a live GPS fix.
+      if (!accountUserId || !historyLoaded || passiveLocationStatus === "requesting") return;
+      const last = journeyHistory[0]?.points.at(-1);
+      if (!last || routePlannerOpen) return;
+      map.jumpTo({ center: [last.lng, last.lat], zoom: 14 });
+      initialMapFocusUserRef.current = focusIdentity;
+      return;
+    }
     const targetZoom = 14;
     setViewCenter({ lng: currentPoint.lng, lat: currentPoint.lat });
     setZoom(targetZoom);
     setViewedCity(null);
-    map.jumpTo({
+    map.flyTo({
       center: [currentPoint.lng, currentPoint.lat],
+      duration: map.getZoom() < 6 ? 1200 : 0,
       zoom: targetZoom,
       pitch: 0,
       bearing: 0,
     });
     initialMapFocusUserRef.current = focusIdentity;
-  }, [accountUserId, currentPoint, mapReadyGeneration]);
+  }, [accountUserId, currentPoint, historyLoaded, journeyHistory, mapReadyGeneration, passiveLocationStatus, routePlannerOpen]);
 
   const addPoint = (point: Coordinate) => {
     if (
@@ -5039,9 +5075,9 @@ export default function App() {
   const showGlobe = () => {
     suspendFollowCamera();
     setPerspectiveView(false);
-    mapRef.current?.flyTo({
-      center: [7, 24],
-      zoom: 1.35,
+    mapRef.current?.easeTo({
+      center: [mapRef.current.getCenter().lng, 24],
+      zoom: globeZoom(),
       pitch: 0,
       bearing: 0,
       duration: 1500,
@@ -5255,6 +5291,20 @@ export default function App() {
     }
   };
 
+  function openJourneyRecap(journey: JourneyHistoryEntry): void {
+    const route = recapRouteFromJourney(journey);
+    setExplorationSummary({
+      walkId: journey.journeyId,
+      route,
+      cells: route.cells,
+      startedAt: journey.startedAt,
+      finishedAt: journey.finishedAt,
+      newGroundKm: journey.newGroundKm,
+      travelledKm: journey.travelledKm,
+      cityName: journey.cityNames.join(" · "),
+    });
+  }
+
   const closeProfileDialog = () => {
     setProfileReturnHighlight(null);
     setJourneyHistoryOpen(false);
@@ -5399,7 +5449,7 @@ export default function App() {
       remaining={navigationRemainingTravel?.route === activeNavigationRoute ? navigationRemainingTravel.travel : { distanceKm: activeNavigationRoute.distanceKm, durationSeconds: activeNavigationRoute.durationSeconds }}
     />
   );
-  const locationControlLabel = locationControlCentered
+  const locationControlLabel = isCityScale && locationControlCentered
     ? mapOrientation === "north-up" ? t("Switch to heading-up") : t("Switch to north-up")
     : (simulationPoint || locationIsCurrent) ? t("Center on my location") : t("Find my location");
 
@@ -5420,7 +5470,7 @@ export default function App() {
 
   return (
     <main
-      className={`app-shell${routePlannerOpen ? " app-shell--route-planner" : ""}${simulationRoute ? " app-shell--navigation-preview" : ""}${activeNavigationRoute ? " app-shell--navigating" : ""}${keepsake ? " app-shell--keepsake" : ""}`}
+      className={`app-shell${globeView ? " app-shell--globe" : ""}${routePlannerOpen ? " app-shell--route-planner" : ""}${simulationRoute ? " app-shell--navigation-preview" : ""}${activeNavigationRoute ? " app-shell--navigating" : ""}${keepsake ? " app-shell--keepsake" : ""}`}
       style={
         routePlannerOpen
           ? ({
@@ -5462,7 +5512,7 @@ export default function App() {
       <DiscoveryMap
         onReady={() => setMapReadyGeneration(generation => generation + 1)}
         initialCenter={initialLocation ? [initialLocation.lng, initialLocation.lat] : undefined}
-        initialZoom={initialLocation ? 14 : undefined}
+        initialZoom={initialLocation ? 14 : globeZoom()}
         reward={mapRewards.selected}
         mode={routePlannerOpen ? "map" : mode}
         points={points}
@@ -5721,6 +5771,7 @@ export default function App() {
         <button
           className="brand"
           onClick={showGlobe}
+          data-testid="globe-open"
           aria-label={t("View the globe")}
         >
           <span className="brand__mark">
@@ -5901,6 +5952,16 @@ export default function App() {
         </button>
       )}
 
+      {globeView && accountUserId && mapReadyGeneration > 0 && historyLoaded && journeyHistory.length > 0 && (
+        <DiscoveryGlobe
+          key={mapReadyGeneration}
+          mapRef={mapRef}
+          cities={exploredCities}
+          distance={discoveryDistance}
+          journeys={journeyHistory.length}
+          onSelect={focusDiscoveredCity}
+        />
+      )}
       <nav
         ref={mapActionsRef}
         className={`map-actions${globeView ? " map-actions--globe" : ""}${routePlannerOpen ? " map-actions--route-planner" : ""}${routePlannerOpen && compactMapActions ? " map-actions--compact" : ""}`}
@@ -6072,17 +6133,13 @@ export default function App() {
             >
               <span />
             </button>
-            <div
-              className={`journey-card__summary${showActiveJourneyMetrics ? " journey-card__summary--tracking" : ""}`}
-            >
-              <div className="eyebrow">
-                {showActiveJourneyMetrics ? (
-                  <span className="tracking-notice">
-                    <span />
-                    {nativeApp ? t("Discovering in background") : t("Keep this page open and your screen on")}
-                  </span>
-                ) : t("Your discovery")}
-              </div>
+            <div className="journey-card__summary">
+              {!showActiveJourneyMetrics && <div className="eyebrow">{t("Your discovery")}</div>}
+              {showActiveJourneyMetrics && !nativeApp && (
+                <div className="tracking-notice" aria-label={t("Keep this page open and your screen on")}>
+                  {t("Keep screen on")}
+                </div>
+              )}
               <div className="discovery-metrics">
                 {showActiveJourneyMetrics ? (
                   <div
@@ -6091,7 +6148,7 @@ export default function App() {
                   >
                     <div>
                       <JourneyCounterValue display={displayedDistanceCounter} />
-                      <span>{t("this walk")}</span>
+                      <span>{t("Travelled")}</span>
                     </div>
                     <div>
                       <JourneyCounterValue
@@ -6106,7 +6163,9 @@ export default function App() {
                       >
                         {displayedTimeCounter.text}
                       </strong>
-                      <span>{t("time")}</span>
+                      <span className="tracking-notice" role="group" aria-label={nativeApp ? t("Discovering in background") : undefined}>
+                        <span />{t("Duration")}
+                      </span>
                     </div>
                   </div>
                 ) : showFirstDiscoveryHint ? (
@@ -6121,6 +6180,7 @@ export default function App() {
                     {summaryCity && (
                       <button
                         className="city-progress"
+                        data-testid="coverage-open"
                         onClick={() => setMapSheet("coverage")}
                         aria-label={t("Explain discovery percentage for {{value0}}", { value0: summaryCity.name })}
                       >
@@ -6166,6 +6226,9 @@ export default function App() {
           </div>
           {navigationGuidance}
           <JourneyDetails
+            healthSource={healthPreference?.enabled ? healthPreference.source : null}
+            activeStartedAt={showActiveJourneyMetrics && activeWalkRef.current ? activeWalkRef.current.startedAt : null}
+            healthVisible={healthVisible}
             journeys={journeyHistory}
             onJourneyDayOpen={day => {
               setJourneyPanelOrigin("drawer");
@@ -6195,6 +6258,7 @@ export default function App() {
 
       {mapSheet === "coverage" && summaryCity && (
         <MapSheet title={t("{{value0}} of {{value1}}", { value0: discoveryLabel, value1: summaryCity.name })} onDismiss={dismissMapSheet}>
+          {viewCenter && <NeighborhoodProgress cells={cells} center={viewCenter} />}
           <p>{t("app.cityDiscoveryExplanation", { city: summaryCity.name })}</p>
           <div className="coverage-sheet__source">
             <span />  {t("Municipal boundary from OpenStreetMap")} </div>
@@ -6219,6 +6283,7 @@ export default function App() {
         }
       >
         <SyncSheet
+          healthPreference={healthPreference}
           open={syncOpen}
           mapRewards={mapRewards}
           highlightedMapReward={highlightedMapReward}
@@ -6292,6 +6357,8 @@ export default function App() {
         />
       </div>
       <GlobalMilestonesSheet
+        onRecap={openJourneyRecap}
+        journeys={journeyHistory}
         open={Boolean(accountUserId && globalMilestonesOpen)}
         discoveryDistance={discoveryProgress.discoveryDistance}
         travelledKm={discoveryProgress.travelledDistance}
@@ -6346,19 +6413,7 @@ export default function App() {
         onBack={() => setAchievementsOpen(false)}
         onClose={closeProfileDialog}
       />
-      {journeyHistoryOpen && <JourneyHistory onRecap={journey => {
-        const route = recapRouteFromJourney(journey);
-        setExplorationSummary({
-          walkId: journey.journeyId,
-          route,
-          cells: route.cells,
-          startedAt: journey.startedAt,
-          finishedAt: journey.finishedAt,
-          newGroundKm: journey.newGroundKm,
-          travelledKm: journey.travelledKm,
-          cityName: journey.cityNames.join(" · "),
-        });
-      }} backLabel={t("Back to profile")} journeys={journeyHistory} loading={!historyLoaded} filters={journeyHistoryFilters} onFiltersChange={setJourneyHistoryFilters} onBack={() => {
+      {journeyHistoryOpen && <JourneyHistory onRecap={openJourneyRecap} backLabel={t("Back to profile")} journeys={journeyHistory} loading={!historyLoaded} filters={journeyHistoryFilters} onFiltersChange={setJourneyHistoryFilters} onBack={() => {
         setSyncOpen(true);
         setProfileReturnHighlight(journeyPanelOrigin === "drawer" ? "history" : null);
         setJourneyHistoryOpen(false);
@@ -6381,6 +6436,7 @@ export default function App() {
                 : t("Exploration complete")}
             </h2>
             <JourneyRecapMap
+              firstStreet={firstStreet}
               reward={mapRewards.selected}
               route={explorationSummary.route}
               points={recapDiscoveryPoints}
@@ -6404,6 +6460,13 @@ export default function App() {
                 ? formatNumber(Math.min(100, explorationSummary.newGroundKm / explorationSummary.travelledKm * 100), 0) + "%"
                 : "—"}</dd></div>
             </dl>
+            {healthPreference && explorationSummary.route.points[0].achievementEligible !== false &&
+              !explorationSummary.walkId.startsWith("dev-") && (
+              healthPreference.enabled
+                ? <JourneyHealth key={explorationSummary.walkId} startedAt={explorationSummary.startedAt}
+                  finishedAt={explorationSummary.finishedAt} visible={healthVisible} source={healthPreference.source} />
+                : <HealthSetting preference={healthPreference} />
+            )}
             <div className="exploration-recap__date">{formatJourneyPeriod(explorationSummary.startedAt, explorationSummary.finishedAt)}</div>
             <div className="exploration-recap__actions">
               <button type="button" data-testid="recap-close" onClick={() => setExplorationSummary(null)}>{t("Done")}</button>
@@ -6412,7 +6475,7 @@ export default function App() {
                 type="button"
                 data-testid="recap-view-on-map"
                 onClick={() => {
-                  setJourneyHistoryOpen(false);
+                  closeProfileDialog();
                   showCompletedJourneyOnMap(explorationSummary.route.points, explorationSummary.route.newGroundSegments);
                   setExplorationSummary(null);
                 }}

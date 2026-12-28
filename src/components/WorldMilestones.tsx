@@ -19,7 +19,10 @@ import {
   worldMilestoneProgress,
   type WorldMilestoneTier,
 } from "../badges";
-import { ArrowLeftIcon, XIcon } from "./Icons";
+import { ArrowLeftIcon, ChevronIcon, XIcon } from "./Icons";
+import { MonthlyDiscovery } from "./MonthlyDiscovery";
+import { formatDistance } from "../distanceFormat";
+import { discoveryRecords, type JourneyHistoryEntry } from "../journeyHistory";
 import type { WalkingStats } from "../walkingStats";
 
 type WorldMilestoneIconProps = {
@@ -56,6 +59,7 @@ function formatWorldMilestoneDistance(distanceKm: number): string {
 }
 
 function formatWalkingStatDistance(distanceKm: number): string {
+  if (distanceKm < 1) return formatDistance(distanceKm);
   return `${distanceKm.toLocaleString(currentLanguage(), {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
@@ -123,6 +127,8 @@ export function WorldMilestones({ travelledKm }: WorldMilestonesProps) {
 }
 
 type GlobalMilestonesSheetProps = {
+  journeys: JourneyHistoryEntry[];
+  onRecap: (journey: JourneyHistoryEntry) => void;
   open: boolean;
   discoveryDistance: number;
   travelledKm: number;
@@ -141,6 +147,8 @@ type WalkingStatsOverviewProps = {
 };
 
 type WalkingPersonalBestsProps = {
+  journeys: JourneyHistoryEntry[];
+  onRecap: (journey: JourneyHistoryEntry) => void;
   walkingStats: WalkingStats;
   headingId: string;
 };
@@ -244,14 +252,31 @@ export function WalkingStatsOverview({
 }
 
 export function WalkingPersonalBests({
+  journeys, onRecap,
   walkingStats,
   headingId,
 }: WalkingPersonalBestsProps) {
   useAppTranslation();
+  const { first, mostNewGround } = discoveryRecords(journeys);
   return (
     <section className="walking-personal-bests" aria-labelledby={headingId}>
       <h3 id={headingId}>{t("Personal bests")}</h3>
+      {first && <button className="first-street" type="button" data-testid="first-street" onClick={() => onRecap(first)}>
+        <span><strong>{t("Your first discovery")}</strong>
+          <small>{[...first.cityNames, formatWalkingStatDate(first.startedAt)].join(" · ")}</small>
+        </span>
+        <ChevronIcon size={18} />
+      </button>}
       <dl>
+        {mostNewGround && <div>
+          <dt><button type="button" className="journey-history-recap" data-testid="record-journey" onClick={() => onRecap(mostNewGround)}>
+            {t("Most new ground")} <ChevronIcon size={16} />
+          </button></dt>
+          <dd>
+            <strong>{formatDistance(mostNewGround.newGroundKm)}</strong>
+            <small>{formatWalkingStatDate(mostNewGround.finishedAt)}</small>
+          </dd>
+        </div>}
         <div>
           <dt>{t("Longest walk")}</dt>
           <dd>
@@ -281,6 +306,7 @@ export function WalkingPersonalBests({
 }
 
 export function GlobalMilestonesSheet({
+  journeys, onRecap,
   open,
   discoveryDistance,
   travelledKm,
@@ -327,7 +353,10 @@ export function GlobalMilestonesSheet({
           walkingStats={walkingStats}
           discoveredCityCount={discoveredCityCount}
         />
+        {journeys.length > 0 && <MonthlyDiscovery journeys={journeys} />}
         <WalkingPersonalBests
+          onRecap={onRecap}
+          journeys={journeys}
           walkingStats={walkingStats}
           headingId="walking-stats-personal-bests-title"
         />

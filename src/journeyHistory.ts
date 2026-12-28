@@ -4,6 +4,19 @@ import type { Coordinate } from "./types";
 
 export type JourneyHistoryEntry = DiscoveryJourneyRoute & { cityNames: string[] };
 
+/** First and best recorded discoveries exclude imports and journeys with no new ground. */
+export function discoveryRecords(journeys: JourneyHistoryEntry[]) {
+  let first: JourneyHistoryEntry | null = null;
+  let mostNewGround: JourneyHistoryEntry | null = null;
+  for (const journey of journeys) {
+    if (!journey.newGroundSegments.length || journey.points[0].achievementEligible === false) continue;
+    if (!first || journey.newGroundSegments[0][0].recordedAt < first.newGroundSegments[0][0].recordedAt) first = journey;
+    if (!mostNewGround || journey.newGroundKm > mostNewGround.newGroundKm ||
+      (journey.newGroundKm === mostNewGround.newGroundKm && journey.finishedAt < mostNewGround.finishedAt)) mostNewGround = journey;
+  }
+  return { first, mostNewGround };
+}
+
 export type JourneyHistoryFilters = { weekStart: number; selectedDay: number | null };
 
 /** Start weeks on Monday in the user's local timezone. */
