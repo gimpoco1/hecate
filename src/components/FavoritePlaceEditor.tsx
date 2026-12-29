@@ -1,3 +1,4 @@
+import { SheetDialog } from "./SheetDialog";
 import { t, useAppTranslation, currentLanguage } from "../i18n";
 import { errorDiagnostic } from "../diagnostics";
 import { useEffect, useState } from "react";
@@ -80,21 +81,10 @@ export function FavoritePlaceEditor({
   }, [existing, favorite.lat, favorite.lng, favorite.name]);
 
   return (
-    <div
-      className={`favorite-editor-backdrop${keyboardInset ? " favorite-editor-backdrop--keyboard" : ""}`}
-      role="presentation"
-      style={keyboardInset ? { bottom: `${keyboardInset}px` } : undefined}
-      onPointerDown={(event) => {
-        event.stopPropagation();
-      }}
-      onClick={(event) => {
-        event.stopPropagation();
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <section className="favorite-editor" role="dialog" aria-modal="true" aria-labelledby="favorite-editor-title">
+    <SheetDialog className={`favorite-editor-backdrop${keyboardInset ? " favorite-editor-backdrop--keyboard" : ""}`} style={keyboardInset ? { bottom: `${keyboardInset}px` } : undefined} labelledBy="favorite-editor-title" onDismiss={onClose}>
+      <section className="favorite-editor">
         <header className="favorite-editor__header">
-          <button className="favorite-editor__close" type="button" onClick={onClose} aria-label={t("Close saved place editor")}>
+          <button className="favorite-editor__close" data-swipe-back type="button" onClick={onClose} aria-label={t("Close saved place editor")}>
             <XIcon size={18} />
           </button>
           <div className="favorite-editor__eyebrow-row">
@@ -214,6 +204,6 @@ export function FavoritePlaceEditor({
           <button className="favorite-editor__external-directions" type="button" onClick={() => onDirections(draft)}>{t("Or open in other maps")}</button>
         )}
       </section>
-    </div>
+    </SheetDialog>
   );
 }

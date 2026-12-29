@@ -1,3 +1,4 @@
+import { SheetDialog, SheetHeader } from "./SheetDialog";
 import { t, useAppTranslation, currentLanguage } from "../i18n";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
@@ -19,7 +20,7 @@ import {
   worldMilestoneProgress,
   type WorldMilestoneTier,
 } from "../badges";
-import { ArrowLeftIcon, ChevronIcon, XIcon } from "./Icons";
+import { ChevronIcon } from "./Icons";
 import { MonthlyDiscovery } from "./MonthlyDiscovery";
 import { formatDistance } from "../distanceFormat";
 import { discoveryRecords, type JourneyHistoryEntry } from "../journeyHistory";
@@ -320,33 +321,13 @@ export function GlobalMilestonesSheet({
   if (!open) return null;
 
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
+    <SheetDialog className="sheet-backdrop" labelledBy="walking-stats-title" onDismiss={onBack}>
       <section
         className="sheet global-milestones-sheet"
         onClick={(event) => event.stopPropagation()}
-        aria-modal="true"
-        role="dialog"
-        aria-labelledby="walking-stats-title"
       >
-        <button
-          data-swipe-back className="icon-button walking-stats-back"
-          type="button"
-          onClick={onBack}
-          aria-label={backLabel}
-        >
-          <ArrowLeftIcon />
-        </button>
-        <button
-          className="icon-button sheet__close"
-          type="button"
-          onClick={onClose}
-          aria-label={t("Close walking stats")}
-        >
-          <XIcon />
-        </button>
-        <div className="eyebrow">{t("Your activity")}</div>
-        <h2 id="walking-stats-title">{t("Walking stats")}</h2>
-        <p>{t("Your recorded journeys, personal bests, and worldwide progress.")}</p>
+        <SheetHeader id="walking-stats-title" testId="stats" title={t("Walking stats")} eyebrow={t("Your activity")}
+          backLabel={backLabel} closeLabel={t("Close walking stats")} onBack={onBack} onClose={onClose} />
         <WalkingStatsOverview
           discoveryDistance={discoveryDistance}
           travelledKm={travelledKm}
@@ -362,6 +343,6 @@ export function GlobalMilestonesSheet({
         />
         <WorldMilestones travelledKm={travelledKm} />
       </section>
-    </div>
+    </SheetDialog>
   );
 }

@@ -32,7 +32,7 @@ import {
   type TransportMode,
 } from "../explorationRouting";
 import type { DiscoveryCell } from "../types";
-import { DestinationSearch } from "./DestinationSearch";
+import { DestinationSearch, type CityLookup } from "./DestinationSearch";
 import {
   reverseGeocodeDestination,
   type DestinationResult,
@@ -60,6 +60,10 @@ type Props = {
   navigationPoint: RoutePoint | null;
   activeRoute: PlannedRoute | null;
   searchCity: CityBoundary | null;
+  cityLookup: CityLookup;
+  onRetryCity: () => void;
+  locationIssue: string | null;
+  onOpenSettings: (() => void) | null;
   cells: DiscoveryCell[];
   ready: boolean;
   tracking: boolean;
@@ -94,6 +98,7 @@ export function ExplorationRoutePlanner({
   navigationPoint,
   activeRoute,
   searchCity,
+  cityLookup, onRetryCity, locationIssue, onOpenSettings,
   cells,
   ready,
   tracking,
@@ -582,19 +587,21 @@ export function ExplorationRoutePlanner({
     >
       <div className="exploration-route-panel__heading">
         <div className="exploration-route-title">
-          {step === "options" && (
+          {(step === "options" || destination) && (
             <button
               className="exploration-route-back"
               type="button"
-              aria-label={t("Back to destination")}
-              onClick={() => setStep("destination")}
+              data-map-back={!infoOpen || undefined}
+              data-testid={step === "options" ? "route-back" : "route-clear"}
+              aria-label={step === "options" ? t("Back to destination") : t("Clear route")}
+              onClick={step === "options" ? () => setStep("destination") : changeDestination}
             >
               <ArrowLeftIcon size={18} />
             </button>
           )}
           <strong>
             {!origin ? t("Starting point") : step === "destination"
-              ? t("Where to?")
+              ? destination ? destinationLabel : t("Where to?")
               : t("Choose your route")}
           </strong>
         </div>
@@ -602,6 +609,7 @@ export function ExplorationRoutePlanner({
           <button
             className="exploration-route-close exploration-route-info-toggle"
             type="button"
+            data-map-back={infoOpen || undefined}
             data-testid="route-info"
             aria-label={t("About these routes")}
             aria-expanded={infoOpen}
@@ -613,6 +621,7 @@ export function ExplorationRoutePlanner({
           <button
             className="exploration-route-close"
             type="button"
+            data-map-back={!infoOpen && !destination && step === "destination" || undefined}
             data-testid="route-planner-close"
             onClick={onClose}
             aria-label={t("Close route planner")}
@@ -638,9 +647,9 @@ export function ExplorationRoutePlanner({
       </div>
       {!origin ? (
         <div className="exploration-route-notice">
-          <p>{t("Find your current location to plan a route.")}</p>
-          <button type="button" data-testid="route-locate" disabled={locating} onClick={onLocate}>
-            {locating ? t("Finding your location") : t("Find my location")}
+          {!locating && <p>{locationIssue ?? t("Find your current location to plan a route.")}</p>}
+          <button type="button" data-testid="route-locate" disabled={locating} onClick={onOpenSettings ?? onLocate}>
+            {locating ? t("Finding your location") : onOpenSettings ? t("Open Settings") : locationIssue ? t("Retry") : t("Find my location")}
           </button>
         </div>
       ) : step === "destination" ? (
@@ -652,6 +661,8 @@ export function ExplorationRoutePlanner({
             onRemoveRecent={removeRecentDestination}
             near={origin}
             city={searchCity}
+            cityLookup={cityLookup}
+            onRetryCity={onRetryCity}
             onSelect={(result) => {
               setNamedDestination(result);
               onDestinationSelect(result.point);
@@ -664,17 +675,6 @@ export function ExplorationRoutePlanner({
           />}
           {destination && (
             <div className="exploration-direct-summary">
-              <div className="exploration-route-place">
-                <RouteIcon size={20} />
-                <strong>{destinationLabel}</strong>
-                <button
-                  className="exploration-route-clear"
-                  type="button"
-                  data-testid="route-clear"
-                  aria-label={t("Clear route")}
-                  onClick={changeDestination}
-                >{t("Clear")}</button>
-              </div>
               {destinationError ? (
                 <RouteNotice
                   title={destinationError.title}

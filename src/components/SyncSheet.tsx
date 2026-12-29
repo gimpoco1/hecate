@@ -1,3 +1,4 @@
+import { SheetDialog, SheetHeader } from "./SheetDialog";
 import { HealthSetting } from "./JourneyHealth";
 import { clearHealthPreference, type HealthPreference } from "../journeyHealth";
 import type { PersonalAchievementId } from "../achievements";
@@ -35,7 +36,6 @@ import type { FavoritePlace } from "../favoritePlaces";
 import { WorldMilestoneIcon } from "./WorldMilestones";
 import {
   AchievementsIcon,
-  ArrowLeftIcon,
   BellIcon,
   CoffeeIcon,
   CitiesIcon,
@@ -607,11 +607,8 @@ export function SyncSheet({
     </button>
   );
   return (
-    <div
-      className={`sheet-backdrop profile-backdrop${keyboardInset ? " sheet-backdrop--keyboard" : ""}`}
-      style={keyboardInset ? { bottom: `${keyboardInset}px` } : undefined}
-      onClick={onClose}
-    >
+    <SheetDialog className={`sheet-backdrop profile-backdrop${keyboardInset ? " sheet-backdrop--keyboard" : ""}`}
+      style={keyboardInset ? { bottom: `${keyboardInset}px` } : undefined} labelledBy="sync-title" onDismiss={onClose}>
       {gpxToast && (
         <div
           className={`account-toast account-toast--${gpxToast.tone}`}
@@ -644,23 +641,17 @@ export function SyncSheet({
       <section
         className={user ? "sheet" : "sheet sign-in-sheet"}
         onClick={(event) => event.stopPropagation()}
-        aria-modal="true"
-        role="dialog"
-        aria-labelledby="sync-title"
       >
         <button
-          data-swipe-back
+          data-swipe-back data-testid="profile-close"
           className="icon-button sheet__close"
           onClick={onClose}
           aria-label={t("Close")}
         >
           <XIcon />
         </button>
-        {user && <div className="eyebrow">{t("Account & sync")}</div>}
         <h2 id="sync-title">{user ? t("Profile") : t("Make this map yours")}</h2>
-        <p>{user
-          ? t("Your private discoveries, progress, and account settings in one place.")
-          : t("Browse the map as a guest. Sign in to record journeys and reveal new streets.")}</p>
+        {!user && <p>{t("Browse the map as a guest. Sign in to record journeys and reveal new streets.")}</p>}
         {languageSheetOpen && <LanguageSettings onBack={() => setLanguageSheetOpen(false)} onClose={() => { setLanguageSheetOpen(false); onClose(); }} />}
         {authLoading ? (
           <div className="account-loading" role="status">{t("Checking your account…")}</div>
@@ -681,7 +672,6 @@ export function SyncSheet({
               <nav className="account-navigation" aria-label={t("Profile features")}>
                 <div className="account-navigation__heading">
                   <strong>{t("Your activity")}</strong>
-                  <small>{t("Progress, discoveries, and collections")}</small>
                 </div>
                 <div className="account-activity-grid">
                   <button
@@ -933,7 +923,7 @@ export function SyncSheet({
                   <div className="delete-confirmation__actions">
                     <button
                       type="button"
-                      onClick={() => setConfirmingDelete(false)}
+                      data-swipe-back onClick={() => setConfirmingDelete(false)}
                       disabled={authPending}
                     >{t("Cancel")}</button>
                     <button
@@ -957,64 +947,24 @@ export function SyncSheet({
               )}
             </div>
             {appearanceSheetOpen && (
-              <div className="sheet-backdrop gpx-import-backdrop" onClick={(event) => {
-                event.stopPropagation();
-                setAppearanceSheetOpen(false);
-              }}>
+              <SheetDialog className="sheet-backdrop gpx-import-backdrop" labelledBy="appearance-settings-title" onDismiss={() => setAppearanceSheetOpen(false)}>
                 <section className="sheet profile-collection-sheet appearance-settings-sheet"
-                  data-testid="appearance-panel" onClick={(event) => event.stopPropagation()}
-                  aria-modal="true" role="dialog" aria-labelledby="appearance-settings-title">
-                  <button data-swipe-back className="icon-button walking-stats-back" type="button"
-                    data-testid="appearance-back" aria-label={t("Back to profile")} onClick={() => setAppearanceSheetOpen(false)}>
-                    <ArrowLeftIcon />
-                  </button>
-                  <button className="icon-button sheet__close" type="button"
-                    data-testid="appearance-close" aria-label={t("Close appearance settings")} onClick={() => {
-                      setAppearanceSheetOpen(false);
-                      onClose();
-                    }}><XIcon /></button>
-                  <div className="eyebrow">{t("Preferences")}</div>
-                  <h2 id="appearance-settings-title">{t("Appearance")}</h2>
+                  data-testid="appearance-panel" onClick={(event) => event.stopPropagation()}>
+                  <SheetHeader id="appearance-settings-title" testId="appearance" title={t("Appearance")} eyebrow={t("Preferences")}
+                    backLabel={t("Back to profile")} closeLabel={t("Close appearance settings")} onBack={() => setAppearanceSheetOpen(false)} onClose={() => { setAppearanceSheetOpen(false); onClose(); }} />
                   <AppearanceSettings highlightedMapReward={highlightedMapReward} onRequiredAchievementOpen={onRequiredAchievementOpen} mapRewards={mapRewards} onSelectMapReward={onSelectMapReward} onViewMapReward={onViewMapReward} />
                 </section>
-              </div>
+              </SheetDialog>
             )}
             {gpxImportSheetOpen && (
-              <div
-                className="sheet-backdrop gpx-import-backdrop"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setGpxImportSheetOpen(false);
-                }}
-              >
+              <SheetDialog className="sheet-backdrop gpx-import-backdrop" labelledBy="gpx-import-sheet-title" onDismiss={() => setGpxImportSheetOpen(false)}>
                 <section
                   className="sheet profile-collection-sheet gpx-import-sheet"
                   onClick={(event) => event.stopPropagation()}
-                  aria-modal="true"
-                  role="dialog"
-                  aria-labelledby="gpx-import-sheet-title"
                 >
-                  <button
-                    data-swipe-back className="icon-button walking-stats-back"
-                    type="button"
-                    onClick={() => setGpxImportSheetOpen(false)}
-                    aria-label={t("Back to profile")}
-                  >
-                    <ArrowLeftIcon />
-                  </button>
-                  <button
-                    className="icon-button sheet__close"
-                    type="button"
-                    onClick={() => {
-                      setGpxImportSheetOpen(false);
-                      onClose();
-                    }}
-                    aria-label={t("Close GPX import")}
-                  >
-                    <XIcon />
-                  </button>
-                  <div className="eyebrow">{t("Your data")}</div>
-                  <h2 id="gpx-import-sheet-title">{t("Import GPX")}</h2>
+                  <SheetHeader id="gpx-import-sheet-title" testId="gpx" title={t("Import GPX")} eyebrow={t("Your data")}
+                    backLabel={t("Back to profile")} closeLabel={t("Close GPX import")} onBack={() => setGpxImportSheetOpen(false)}
+                    onClose={() => { setGpxImportSheetOpen(false); onClose(); }} />
                   <div className="gpx-import-sheet__content">
                     <p className="gpx-import-sheet__file-description">{t("Import a GPX file exported from Hecate, Strava, or another activity app to add the route to your map.")}</p>
                     <section className="gpx-import-sheet__privacy">
@@ -1085,46 +1035,18 @@ export function SyncSheet({
                     </section>
                   </div>
                 </section>
-              </div>
+              </SheetDialog>
             )}
             {notificationSettingsSheetOpen && (
-              <div
-                className="sheet-backdrop gpx-import-backdrop"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setNotificationSettingsSheetOpen(false);
-                }}
-              >
+              <SheetDialog className="sheet-backdrop gpx-import-backdrop" labelledBy="notification-settings-sheet-title" onDismiss={() => setNotificationSettingsSheetOpen(false)}>
                 <section
                   className="sheet profile-collection-sheet notification-settings-sheet"
                   onClick={(event) => event.stopPropagation()}
-                  aria-modal="true"
-                  role="dialog"
-                  aria-labelledby="notification-settings-sheet-title"
                 >
-                  <button
-                    data-swipe-back className="icon-button walking-stats-back"
-                    type="button"
-                    onClick={() => setNotificationSettingsSheetOpen(false)}
-                    aria-label={t("Back to profile")}
-                  >
-                    <ArrowLeftIcon />
-                  </button>
-                  <button
-                    className="icon-button sheet__close"
-                    type="button"
-                    onClick={() => {
-                      setNotificationSettingsSheetOpen(false);
-                      onClose();
-                    }}
-                    aria-label={t("Close notification settings")}
-                  >
-                    <XIcon />
-                  </button>
-                  <div className="eyebrow">{t("Your reminders")}</div>
-                  <h2 id="notification-settings-sheet-title">{t("Notifications")}</h2>
+                  <SheetHeader id="notification-settings-sheet-title" testId="notifications" title={t("Notifications")} eyebrow={t("Your reminders")}
+                    backLabel={t("Back to profile")} closeLabel={t("Close notification settings")} onBack={() => setNotificationSettingsSheetOpen(false)}
+                    onClose={() => { setNotificationSettingsSheetOpen(false); onClose(); }} />
                   <div className="notification-settings-sheet__content">
-                    <p>{t("Choose reminders to start recording, explore regularly, and follow your progress.")}</p>
                     {notificationWarning === "notifications" && (
                       <div id="notification-permission-warning" className="notification-permission-notice" role="status">
                         <span className="notification-permission-notice__icon" aria-hidden="true">
@@ -1391,7 +1313,7 @@ export function SyncSheet({
                     </section>
                   </div>
                 </section>
-              </div>
+              </SheetDialog>
             )}
           </>
         ) : isSyncConfigured ? (
@@ -1596,6 +1518,6 @@ export function SyncSheet({
           <a href="/support.html">{t("Support")}</a>
         </nav>
       </section>
-    </div>
+    </SheetDialog>
   );
 }

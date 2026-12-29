@@ -1,3 +1,4 @@
+import { SheetDialog, SheetHeader } from "./SheetDialog";
 import { formatDistance } from "../distanceFormat";
 import { JourneyWeekOverview, renderJourneyTotals } from "./JourneyWeekOverview";
 import { useState } from "react";
@@ -8,7 +9,7 @@ import { formatElapsedDuration } from "../durationFormat";
 import { journeyWeekStart, shiftJourneyDay, type JourneyHistoryFilters, type JourneyHistoryEntry } from "../journeyHistory";
 import { currentLanguage, t, useAppTranslation } from "../i18n";
 import type { DiscoveryJourneyRoute } from "../geo";
-import { ArrowLeftIcon, ChevronIcon, RouteIcon, XIcon } from "./Icons";
+import { ChevronIcon, RouteIcon } from "./Icons";
 
 type Props = {
   backLabel: string;
@@ -43,12 +44,10 @@ export function JourneyHistory({ backLabel, journeys, loading, filters, onFilter
   const weekJourneys = journeys.filter(journey => journey.finishedAt >= weekStart && journey.finishedAt < weekEnd);
   const visibleJourneys = weekJourneys.filter(journey => selectedDay === null || (journey.finishedAt >= selectedDay && journey.finishedAt < shiftJourneyDay(selectedDay, 1)))
     .sort((first, second) => second.startedAt - first.startedAt);
-  return <div className="sheet-backdrop" onClick={onClose}>
-    <section className="sheet profile-collection-sheet journey-history-sheet" role="dialog" aria-modal="true" aria-labelledby="journey-history-title" onClick={event => event.stopPropagation()}>
-      <button type="button" data-swipe-back className="icon-button walking-stats-back" aria-label={backLabel} onClick={onBack}><ArrowLeftIcon /></button>
-      <button type="button" className="icon-button sheet__close" aria-label={t("Close")} onClick={onClose}><XIcon /></button>
-      <div className="eyebrow">{t("Your map")}</div>
-      <h2 id="journey-history-title">{t("Journey history")}</h2>
+  return <SheetDialog className="sheet-backdrop" labelledBy="journey-history-title" onDismiss={onBack}>
+    <section className="sheet profile-collection-sheet journey-history-sheet" onClick={event => event.stopPropagation()}>
+      <SheetHeader id="journey-history-title" testId="history" title={t("Journey history")} eyebrow={t("Your map")}
+        backLabel={backLabel} closeLabel={t("Close")} onBack={onBack} onClose={onClose} />
       <JourneyWeekOverview renderTotals={renderJourneyTotals} journeys={journeys} weekStart={weekStart} selectedDay={selectedDay}
         onClearSelection={() => onFiltersChange({ weekStart, selectedDay: null })}
         onDateSelect={day => onFiltersChange({ weekStart: journeyWeekStart(day), selectedDay: day })}
@@ -85,5 +84,5 @@ export function JourneyHistory({ backLabel, journeys, loading, filters, onFilter
         </article>)}
       </div>
     </section>
-  </div>;
+  </SheetDialog>;
 }

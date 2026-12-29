@@ -6,9 +6,14 @@ import { searchDestinations, type DestinationResult } from "../destinationSearch
 import type { RoutePoint } from "../explorationRouting";
 import { cityPointPredicate, type CityBoundary } from "../city";
 
-type Props = { recent: readonly DestinationResult[] | null; historyError: string; onClearHistory: () => void; onRemoveRecent: (result: DestinationResult) => void; near: RoutePoint | null; city: CityBoundary | null; onSelect: (result: DestinationResult) => void };
+export type CityLookup = "loading" | "unsupported" | "failed";
 
-export function DestinationSearch({ recent, historyError, onClearHistory, onRemoveRecent, near, city, onSelect }: Props) {
+type Props = {
+  cityLookup: CityLookup;
+  onRetryCity: () => void;
+  recent: readonly DestinationResult[] | null; historyError: string; onClearHistory: () => void; onRemoveRecent: (result: DestinationResult) => void; near: RoutePoint | null; city: CityBoundary | null; onSelect: (result: DestinationResult) => void };
+
+export function DestinationSearch({ cityLookup, onRetryCity, recent, historyError, onClearHistory, onRemoveRecent, near, city, onSelect }: Props) {
   useAppTranslation();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<DestinationResult[]>([]);
@@ -62,9 +67,10 @@ export function DestinationSearch({ recent, historyError, onClearHistory, onRemo
   const visibleRecent = contains ? (recent ?? []).filter(({ point }) => contains(point)).slice(0, 3) : [];
 
   return <div className="destination-search">
-    {city && <form onSubmit={(event) => { event.preventDefault(); void search(); }}>
+    {(city || cityLookup === "loading") && <form onSubmit={(event) => { event.preventDefault(); void search(); }}>
       <div className="destination-search-field">
-        <input ref={inputRef} data-testid="destination-input" type="search" enterKeyHint="search" aria-label={t("Search for a destination")} placeholder={t("Search in {{value0}}", { value0: city.name })} value={query} autoComplete="off"
+        <input ref={inputRef} data-testid="destination-input" type="search" enterKeyHint="search" aria-label={t("Search for a destination")} placeholder={city ? t("Search in {{value0}}", { value0: city.name }) : t("Finding your city…")}
+          aria-busy={!city} value={query} autoComplete="off"
           onChange={(event) => { controllerRef.current?.abort(); setPending(false); setResults([]); setQuery(event.target.value); setSearched(false); setError(""); }} />
         {query && <button className="destination-search-clear" type="button" aria-label={t("Clear destination search")} onPointerDown={(event) => event.preventDefault()} onClick={() => {
           controllerRef.current?.abort();
@@ -76,7 +82,12 @@ export function DestinationSearch({ recent, historyError, onClearHistory, onRemo
     </form>}
     {pending && <p className="exploration-route-progress" role="status"><span />{t("Searching…")}</p>}
     {city && !query && <p className="exploration-route-help">{t("Or tap the map to choose a destination.")}</p>}
-    {!city && <p className="exploration-route-caption" role="status">{t("Find your location to search within your current city, or choose a point on the map.")}</p>}
+    {!city && cityLookup === "failed" && <RouteNotice title={t("Search unavailable")}
+      message={t("Tap the map to choose a destination.")}
+      action={<button type="button" className="route-notice-action" data-testid="retry-city" onClick={onRetryCity}>{t("Retry")}</button>} />}
+    {!city && cityLookup !== "failed" && <p className="exploration-route-help" role="status">
+      {cityLookup === "unsupported" ? t("No city search here. Tap the map to choose a destination.") : t("Tap the map to choose a destination.")}
+    </p>}
     {historyError && <RouteNotice title={t("Recent destinations unavailable")} message={historyError} action={<button className="route-notice-action" type="button" onClick={onClearHistory}>{t("Clear history")}</button>} />}
     {error && <RouteNotice title={t("Search unavailable")} message={error} action={<button className="route-notice-action" type="button" aria-label={t("Retry destination search")} onClick={() => void search()}>{t("Retry")}</button>} />}
     {searched && results.length === 0 && city && <p className="exploration-route-caption" role="status">{t("No places found in {{value0}}. Check the address or try another name.", { value0: city.name })}</p>}

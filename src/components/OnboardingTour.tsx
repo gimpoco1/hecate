@@ -27,6 +27,7 @@ export function OnboardingTour({ descriptionValues, gesture, targetId, title, de
   useAppTranslation();
   const cardRef = useRef<HTMLElement>(null);
   const cardId = useId();
+  const [portal, setPortal] = useState<HTMLElement>(document.body);
   const guideMotion = useGuideMotion();
   const [interacting, setInteracting] = useState(false);
   const motionEnabled = guideMotion.enabled;
@@ -39,6 +40,10 @@ export function OnboardingTour({ descriptionValues, gesture, targetId, title, de
     const outlineTarget = targetId === "journey-expand" ? target.querySelector<HTMLElement>("span") : target;
     if (!outlineTarget) throw new Error(`Cannot highlight Hecate walkthrough control: missing grabber in ${targetId}`);
     const owningDialog = target.closest('[aria-modal="true"]');
+    if (owningDialog instanceof HTMLElement && portal !== owningDialog) {
+      setPortal(owningDialog);
+      return;
+    }
     if (owningDialog) {
       owningDialog.setAttribute("aria-owns", [owningDialog.getAttribute("aria-owns"), cardId].filter(Boolean).join(" "));
     }
@@ -131,7 +136,7 @@ export function OnboardingTour({ descriptionValues, gesture, targetId, title, de
       window.visualViewport?.removeEventListener("resize", position);
       window.visualViewport?.removeEventListener("scroll", position);
     };
-  }, [targetId, title, description, cardId]);
+  }, [targetId, title, description, cardId, portal]);
 
   return createPortal(<>
     {placement && <motion.div
@@ -178,5 +183,5 @@ export function OnboardingTour({ descriptionValues, gesture, targetId, title, de
         {onNext && <motion.button type="button" data-testid="tour-next" whileTap={{ scale: motionEnabled ? 0.94 : 1 }} onClick={onNext}>{t("Next")}</motion.button>}
       </div>
     </motion.aside>
-  </>, document.body);
+  </>, portal);
 }

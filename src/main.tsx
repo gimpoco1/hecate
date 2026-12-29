@@ -16,6 +16,7 @@ import { preloadMapStyle } from "./mapStyle";
 initializeAppearance();
 
 const nativePlatform = Capacitor.isNativePlatform();
+document.documentElement.dataset.platform = Capacitor.getPlatform();
 const redirectingBrowser = shouldRedirectBrowserToLeaderboard(
   window.location.pathname,
   nativePlatform,

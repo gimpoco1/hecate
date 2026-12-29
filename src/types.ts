@@ -6,6 +6,7 @@ export type Coordinate = {
   heading?: number
   speed?: number
   walkId?: string
+  recordingPeriod?: Pick<PendingWalk, "startedAt" | "finishedAt">
   achievementEligible?: boolean
 };
 

@@ -1,3 +1,4 @@
+import { SheetDialog } from "./SheetDialog";
 import { ContextualGuide } from "./ContextualGuide";
 import { useEffect, useRef, useState } from "react";
 import { successHaptic } from "../haptics";
@@ -29,24 +30,20 @@ export function AchievementCelebration({
     successHaptic();
   }, [achievement.id]);
   const reward = MAP_REWARDS.find(item => item.goal === achievement.id);
-  if (showMap && reward) return <div className="achievement-celebration-backdrop" role="presentation">
-    <section className="achievement-celebration map-reward-reveal" role="dialog" aria-modal="true" aria-labelledby="map-reward-reveal-title" data-testid="map-reward-reveal">
+  if (showMap && reward) return <SheetDialog className="achievement-celebration-backdrop" labelledBy="map-reward-reveal-title" onDismiss={onDismiss}>
+    <section className="achievement-celebration map-reward-reveal" data-testid="map-reward-reveal">
       <div className="achievement-celebration__eyebrow">{t("Map appearances")}</div>
       <h2 id="map-reward-reveal-title">{t("{{value0}} unlocked!", { value0: t(reward.title) })}</h2>
       <MapRewardPreview reward={reward} />
       <button type="button" data-testid="reveal-select" autoFocus onClick={() => { onSelectMapReward(reward.id); onDismiss(); }}>{t("Select")}</button>
       <button type="button" className="map-reward-reveal__later" data-testid="reveal-later" onClick={onDismiss}>{t("Maybe later")}</button>
     </section>
-  </div>;
+  </SheetDialog>;
 
   return (
-    <div className="achievement-celebration-backdrop" role="presentation">
+    <SheetDialog className="achievement-celebration-backdrop" describedBy="achievement-celebration-description" labelledBy="achievement-celebration-title" onDismiss={onDismiss}>
       <section
         className="achievement-celebration"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="achievement-celebration-title"
-        aria-describedby="achievement-celebration-description"
       >
         <div className="achievement-celebration__burst" aria-hidden="true">
           {Array.from({ length: 12 }, (_, index) => (
@@ -78,6 +75,6 @@ export function AchievementCelebration({
           <small>{t("moreAchievements", { count: remaining })}</small>
         )}
       </section>
-    </div>
+    </SheetDialog>
   );
 }

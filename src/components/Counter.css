@@ -15,6 +15,7 @@
 
 .counter-digit {
   position: relative;
+  height: 1em;
   width: 1ch;
   flex: 0 0 1ch;
   font-variant-numeric: tabular-nums;

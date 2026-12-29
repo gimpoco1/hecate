@@ -173,7 +173,11 @@ function discoveryJourneyMetricsForFootprints(
       newGroundKmByRegion,
     });
   }
-  return [...metrics.values()];
+  // Synced walks already span the saved interval. Local GPS samples may start late or stop early.
+  return [...metrics.values()].map(journey => {
+    const period = journey.points[0].recordingPeriod;
+    return period ? { ...journey, ...period } : journey;
+  });
 }
 
 /** Per-recording totals using the same new-ground algorithm as the main map. */

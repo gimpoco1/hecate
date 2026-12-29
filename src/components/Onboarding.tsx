@@ -1,3 +1,4 @@
+import { useEdgeSwipeBack } from "../edgeSwipeBack";
 import { Capacitor } from "@capacitor/core";
 import { App as CapacitorApp } from "@capacitor/app";
 import { resetGuideMotion } from "../guideMotion";
@@ -30,6 +31,7 @@ const pages = [
 
 export function Onboarding({ children }: { children: ReactNode }) {
   useAppTranslation();
+  useEdgeSwipeBack();
   const motionControls = useGuideMotion();
   const nativeApp = Capacitor.isNativePlatform();
   const [complete, setComplete] = useState(() => localStorage.getItem(COMPLETION_KEY) === "complete");
@@ -142,7 +144,7 @@ export function Onboarding({ children }: { children: ReactNode }) {
         <footer className="onboarding-footer">
           <div className="onboarding-progress" aria-hidden="true">{pages.map((item, index) => <span key={item.title} className={index === step ? "is-current" : ""} />)}</div>
           <div className="onboarding-actions">
-            {step > 0 && <button type="button" className="onboarding-back" data-testid="onboarding-back" disabled={busy} onClick={() => { setPermissionError(""); setStep(step - 1); }}>{t("Back")}</button>}
+            {step > 0 && <button type="button" className="onboarding-back" data-map-back data-testid="onboarding-back" disabled={busy} onClick={() => { setPermissionError(""); setStep(step - 1); }}>{t("Back")}</button>}
             {page.kind === "discover" ? (
               <button type="button" className="onboarding-next" data-testid="onboarding-next" onClick={() => setStep(1)}>{t("Continue")}</button>
             ) : needsSettings ? (

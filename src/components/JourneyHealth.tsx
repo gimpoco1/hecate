@@ -25,28 +25,27 @@ type Props = { startedAt: number; finishedAt: number | null; visible: boolean; s
 export function JourneyHealth({ startedAt, finishedAt, visible, source }: Props) {
   useAppTranslation();
   const { steps, kcal, failed, loaded } = useJourneyHealth(startedAt, finishedAt, visible);
-  if (!loaded || !visible) return null;
-  if (failed || (steps === undefined && kcal === undefined)) {
-    if (finishedAt === null) return null;
+  if (!visible) return null;
+  if (loaded && (failed || (finishedAt !== null && steps === undefined && kcal === undefined))) {
     return <p className="health-status" role="status">{failed
       ? t("Check access to steps and active calories in {{source}}.", { source })
       : t("No data from {{source}} yet. Check permissions or try again after syncing.", { source })}</p>;
   }
   return <div className="journey-health" data-testid="journey-health">
     {finishedAt === null && <h3>{t("This journey")}</h3>}
-    <dl className="exploration-recap__details" aria-label={source}>
-      {steps !== undefined && <div><dt>{t("Steps")}</dt><dd>{steps.toLocaleString(currentLanguage())}</dd></div>}
-      {kcal !== undefined && <div><dt>{t("Active calories")}</dt><dd>{formatNumber(kcal, kcal < 1 ? 1 : 0)} kcal</dd></div>}
+    <dl className="exploration-recap__details" aria-label={source} aria-busy={!loaded}>
+      <div><dt>{t("Steps")}</dt><dd>{steps?.toLocaleString(currentLanguage()) ?? "—"}</dd></div>
+      <div><dt>{t("Active calories")}</dt><dd>{kcal === undefined ? "—" : formatNumber(kcal, kcal < 1 ? 1 : 0) + " kcal"}</dd></div>
     </dl>
   </div>;
 }
 
 export function DailySteps({ visible }: { visible: boolean }) {
   useAppTranslation();
-  const { steps } = useDailySteps(visible);
-  if (!visible || steps === undefined) return null;
-  return <div data-testid="daily-steps">
+  const { steps, loaded } = useDailySteps(visible);
+  if (!visible) return null;
+  return <div data-testid="daily-steps" aria-busy={!loaded}>
     <dt>{t("Steps today")}</dt>
-    <dd>{steps.toLocaleString(currentLanguage())}</dd>
+    <dd>{steps?.toLocaleString(currentLanguage()) ?? "—"}</dd>
   </div>;
 }

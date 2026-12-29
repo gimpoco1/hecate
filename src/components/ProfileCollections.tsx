@@ -1,3 +1,4 @@
+import { SheetDialog, SheetHeader } from "./SheetDialog";
 import { ContextualGuide } from "./ContextualGuide";
 import { MAP_REWARDS, type MapReward } from "../goalRewards";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -13,7 +14,6 @@ import {
 import type { CityBoundary } from "../city";
 import { AchievementCard } from "./AchievementCard";
 import { CityLevelStars } from "./CityLevelStars";
-import { ArrowLeftIcon, XIcon } from "./Icons";
 
 export type ExploredCityProgress = {
   city: CityBoundary;
@@ -65,33 +65,14 @@ export function CitiesSheet({
   );
 
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
+    <SheetDialog className="sheet-backdrop" labelledBy="cities-sheet-title" onDismiss={onBack}>
       <section
         className="sheet profile-collection-sheet cities-sheet"
         onClick={(event) => event.stopPropagation()}
-        aria-modal="true"
-        role="dialog"
-        aria-labelledby="cities-sheet-title"
 
       >
-        <button
-          data-swipe-back className="icon-button walking-stats-back"
-          type="button"
-          onClick={onBack}
-          aria-label={t("Back to profile")}
-        >
-          <ArrowLeftIcon />
-        </button>
-        <button
-          className="icon-button sheet__close"
-          type="button"
-          onClick={onClose}
-          aria-label={t("Close cities explored")}
-        >
-          <XIcon />
-        </button>
-        <div className="eyebrow">{t("Your map")}</div>
-        <h2 id="cities-sheet-title">{t("Cities explored")}</h2>
+        <SheetHeader id="cities-sheet-title" testId="cities" title={t("Cities explored")} eyebrow={t("Your map")}
+          backLabel={t("Back to profile")} closeLabel={t("Close cities explored")} onBack={onBack} onClose={onClose} />
 
         <section className="profile-collection-summary" aria-label={t("Cities summary")}>
           <span>
@@ -148,7 +129,7 @@ export function CitiesSheet({
           </ul>
         )}
       </section>
-    </div>
+    </SheetDialog>
   );
 }
 
@@ -186,37 +167,15 @@ export function AchievementsSheet({
   ).length;
 
   return (
-    <div className="sheet-backdrop achievements-backdrop" data-testid="achievements-backdrop" onClick={onClose}>
+    <SheetDialog className="sheet-backdrop achievements-backdrop" data-testid="achievements-backdrop" labelledBy="achievements-sheet-title" onDismiss={onBack}>
       <section
         ref={sheetRef}
         className="sheet profile-collection-sheet"
         onClick={(event) => event.stopPropagation()}
-        aria-modal="true"
-        role="dialog"
-        aria-labelledby="achievements-sheet-title"
         data-testid="achievements-panel"
       >
-        <button
-          data-swipe-back className="icon-button walking-stats-back"
-          type="button"
-          onClick={onBack}
-          aria-label={backLabel}
-          data-testid="achievements-back"
-        >
-          <ArrowLeftIcon />
-        </button>
-        <button
-          className="icon-button sheet__close"
-          type="button"
-          onClick={onClose}
-          aria-label={t("Close achievements")}
-          data-testid="achievements-close"
-        >
-          <XIcon />
-        </button>
-        <div className="eyebrow">{t("Your progress")}</div>
-        <h2 id="achievements-sheet-title">{t("Achievements")}</h2>
-        <p>{t("Challenges earned through your recorded journeys and discoveries.")}</p>
+        <SheetHeader id="achievements-sheet-title" testId="achievements" title={t("Achievements")} eyebrow={t("Your progress")}
+          backLabel={backLabel} closeLabel={t("Close achievements")} onBack={onBack} onClose={onClose} />
 
         <section
           className="profile-collection-summary"
@@ -262,6 +221,6 @@ export function AchievementsSheet({
           )}
         </ul>
       </section>
-    </div>
+    </SheetDialog>
   );
 }

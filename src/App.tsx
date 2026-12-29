@@ -1,3 +1,4 @@
+import { SheetDialog } from "./components/SheetDialog";
 import { formatDistance } from "./distanceFormat";
 import { DailySteps, HealthSetting, JourneyHealth } from "./components/JourneyHealth";
 import { useHealthPreference } from "./journeyHealth";
@@ -11,7 +12,7 @@ import { OnboardingTour } from "./components/OnboardingTour";
 import { useOnboardingTour } from "./onboardingTour";
 import { loadMapRewards, saveMapRewards, unlockMapRewards, type RewardState, type MapReward } from "./goalRewards";
 import { WeeklyJourneyActivity } from "./components/WeeklyJourneyActivity";
-import { createJourneyRecapRoute, recapRouteFromJourney, type JourneyRecapRoute } from "./journeyRecap";
+import { createJourneyRecapRoute, recordedJourneyPoints, recapRouteFromJourney, type JourneyRecapRoute } from "./journeyRecap";
 import { discoveryRecords, journeyWeekStart, type JourneyHistoryEntry, type JourneyHistoryFilters } from "./journeyHistory";
 import { formatElapsedDuration } from "./durationFormat";
 import { JourneyHistory } from "./components/JourneyHistory";
@@ -22,7 +23,6 @@ import { deviatingNavigationPlayback, type NavigationPlayback } from "./navigati
 import { cameraNeedsUpdate, mapCameraBearing, navigationCameraStep, type MapOrientation } from "./routeCamera";
 import { NavigationSimulation } from "./components/NavigationSimulation";
 import { useNavigationScreen } from "./navigationScreen";
-import { useEdgeSwipeBack } from "./edgeSwipeBack";
 import { NavigationTurn } from "./components/NavigationTurn";
 import { FeedbackForm } from "./components/FeedbackForm";
 import { setAppearancePreference, useAppearance } from "./appearance";
@@ -97,6 +97,7 @@ import {
   registerNotificationActions,
 } from "./notificationActions";
 import {
+  CityNotFoundError,
   canonicalCityForStoredBoundary,
   cityForMapCenter,
   discoveredCityPercentage,
@@ -216,13 +217,8 @@ import {
   type ActivityNotificationCategory,
   type ActivityNotificationPreferences,
 } from "./activityNotifications";
-import {
-  isInSystemGestureZone,
-  journeySheetOffsetPx,
-  shouldAllowHeaderGesture,
-  shouldExpandJourneySheet,
-  shouldStartJourneyDrag,
-} from "./journeyUi";
+import { BottomSheet } from "./components/BottomSheet";
+import type { Detent } from "./journeyUi";
 import {
   createForegroundLocationTracker,
   createLocationTracker,
@@ -311,8 +307,6 @@ const DEV_TOOLS_VISIBILITY_KEY = "hecate:dev-tools-visible";
 const DEV_TOOLS_ENABLED =
   import.meta.env.VITE_ENABLE_DEV_TOOLS === "1" ||
   (import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEV_TOOLS !== "0");
-const JOURNEY_SETTLE_DURATION_MS = 260;
-const JOURNEY_MAP_TAP_CLOSE_DURATION_MS = 200;
 
 function reminderMessage(minutes: number): string {
   return t("You have been walking for {{value0}} minutes. Start recording your journey?", { value0: minutes });
@@ -555,6 +549,8 @@ const JourneyDetails = memo(function JourneyDetails({
   return (
     <div
       className="journey-overview"
+      data-sheet-scroll
+      inert={!expanded}
       aria-label={t("Walking overview")}
       aria-hidden={!expanded}
     >
@@ -570,6 +566,7 @@ const JourneyDetails = memo(function JourneyDetails({
           <h3 id="journey-global-stats-title">{t("Journey stats")}</h3>
           <button
             type="button"
+            data-testid="drawer-stats"
             aria-label={t("Open full walking stats")}
             onClick={onWalkingStatsOpen}
           >
@@ -754,7 +751,6 @@ function JourneyCounterValue({ display }: JourneyCounterValueProps) {
       <Counter
         value={display.value}
         places={display.places}
-        fontSize={16}
         gap={0}
       />
       <span aria-hidden="true">{display.suffix}</span>
@@ -819,7 +815,6 @@ async function retryGpxImportOperation(
 }
 
 export default function App() {
-  useEdgeSwipeBack();
   useAppTranslation();
   const { preference: appearancePreference, theme: appearanceTheme } = useAppearance();
   const [journeyStopMessage, setJourneyStopMessage] = useState<string | null>(
@@ -1100,6 +1095,7 @@ export default function App() {
       window.removeEventListener("resize", measure);
     };
   }, [routePlannerOpen, routePanelHeight, keyboardInset]);
+  const [cityLookup, setCityLookup] = useState<"loading" | "unsupported" | "failed">("loading");
   const [cityBoundary, setCityBoundary] = useState<CityBoundary | null>(null);
   const [viewCenter, setViewCenter] = useState<{
     lng: number;
@@ -1111,7 +1107,9 @@ export default function App() {
   const [citiesLoadedUserId, setCitiesLoadedUserId] = useState<string | null>(
     null,
   );
-  const [citiesExpanded, setCitiesExpanded] = useState(false);
+  const [journeyDetent, setJourneyDetent] = useState<Detent>("collapsed");
+  const citiesExpanded = journeyDetent !== "collapsed";
+  const collapseJourneySheet = useCallback(() => setJourneyDetent("collapsed"), []);
   const [discoveryProgress, setDiscoveryProgress] = useState<
     Omit<DiscoveryProgressResponse, "kind" | "generation">
   >({
@@ -1206,19 +1204,6 @@ export default function App() {
   accountUserIdRef.current = accountUserId;
   const pendingMorningWalkStartUserIdRef = useRef<string | null>(null);
   const [morningWalkStartRequest, setMorningWalkStartRequest] = useState(0);
-  const journeyCardRef = useRef<HTMLElement | null>(null);
-  const journeyDragRef = useRef<{
-    pointerId: number;
-    startY: number;
-    startHeight: number;
-    currentHeight: number;
-    collapsedHeight: number;
-    expandedHeight: number;
-    moved: boolean;
-    startedExpanded: boolean;
-  } | null>(null);
-  const journeyDragFrameRef = useRef<number | null>(null);
-  const journeySettleFrameRef = useRef<number | null>(null);
   const resumeCenterFrameRef = useRef<number | null>(null);
   const followCameraFrameRef = useRef<number | null>(null);
   const followCameraTargetRef = useRef<Coordinate | null>(null);
@@ -1237,10 +1222,7 @@ export default function App() {
     setUserCentered(centered);
   }, []);
   const discoveryUiRefreshTimerRef = useRef<number | null>(null);
-  const journeyAnimationRef = useRef<Animation | null>(null);
-  const journeyExpandedRef = useRef(false);
   const initialMapFocusUserRef = useRef<string | null>(null);
-  const suppressJourneyClickRef = useRef(false);
   const cellsRef = useRef<DiscoveryCell[]>([]);
   const cellKeysRef = useRef<Set<string>>(new Set());
   const discoveryHistoryReadyRef = useRef(false);
@@ -1424,10 +1406,12 @@ export default function App() {
   // the real route boundaries, then this function credits only portions that
   // unlock new cells.
   const discoveryDistance = discoveryProgress.discoveryDistance;
-  const activeCity =
-    currentPoint && cityBoundary && isPointInCity(currentPoint, cityBoundary)
-      ? cityBoundary
-      : null;
+  const activeCity = useMemo(() => {
+    if (!currentPoint) return null;
+    if (cityBoundary && isPointInCity(currentPoint, cityBoundary)) return cityBoundary;
+    if (viewedCity && isPointInCity(currentPoint, viewedCity)) return viewedCity;
+    return discoveredCities.find(city => isPointInCity(currentPoint, city)) ?? null;
+  }, [currentPoint, cityBoundary, viewedCity, discoveredCities]);
   const isCityScale = zoom >= 6;
   const cachedViewCity = useMemo(
     () =>
@@ -1879,25 +1863,14 @@ export default function App() {
   }, [tracking]);
   useEffect(
     () => () => {
-      if (journeyDragFrameRef.current !== null)
-        cancelAnimationFrame(journeyDragFrameRef.current);
-      if (journeySettleFrameRef.current !== null)
-        cancelAnimationFrame(journeySettleFrameRef.current);
       if (resumeCenterFrameRef.current !== null)
         cancelAnimationFrame(resumeCenterFrameRef.current);
       stopFollowCameraAnimation();
       if (discoveryUiRefreshTimerRef.current !== null)
         window.clearTimeout(discoveryUiRefreshTimerRef.current);
-      journeyAnimationRef.current?.cancel();
     },
     [stopFollowCameraAnimation],
   );
-  useEffect(() => {
-    const card = journeyCardRef.current;
-    if (!card || journeyAnimationRef.current) return;
-    journeyExpandedRef.current = citiesExpanded;
-    card.dataset.expanded = String(citiesExpanded);
-  }, [citiesExpanded, isCityScale]);
   const progressCities = useMemo(() => {
     const unique = new Map(discoveredCities.map((city) => [city.id, city]));
     if (cityBoundary) unique.set(cityBoundary.id, cityBoundary);
@@ -2627,7 +2600,7 @@ export default function App() {
     setCells([]);
     setDiscoveredCities([]);
     setCitiesLoadedUserId(null);
-    setCitiesExpanded(false);
+    collapseJourneySheet();
     setMapSheet(null);
     setExplorationSummary(null);
     setJourneyHistoryOpen(false);
@@ -2729,7 +2702,7 @@ export default function App() {
       void restore().then((pending) => {
         if (!active || accountUserIdRef.current !== accountUserId) return;
         pendingWalksRef.current = pending;
-        const recoveredPoints = pending.flatMap(walk => walk.points);
+        const recoveredPoints = pending.flatMap(recordedJourneyPoints);
         pointsRef.current = mergeRoutePoints(recoveredPoints);
         cellsRef.current = discoveryCellsFromPoints(recoveredPoints);
         cellKeysRef.current = new Set(cellsRef.current.map(discoveryCellKey));
@@ -3304,31 +3277,33 @@ export default function App() {
     tracking,
   ]);
 
-  useEffect(() => () => cityLookupAbortRef.current?.abort(), []);
+  useEffect(() => () => {
+    cityLookupAbortRef.current?.abort();
+    lastCityLookupRef.current = null;
+  }, []);
+
+  const lookupCurrentCity = useCallback((point: Coordinate): void => {
+    lastCityLookupRef.current = { point, at: Date.now() };
+    cityLookupAbortRef.current?.abort();
+    const controller = new AbortController();
+    cityLookupAbortRef.current = controller;
+    setCityLookup("loading");
+    void fetchCityBoundary(point, controller.signal).then(city => {
+      if (!controller.signal.aborted) setCityBoundary(city);
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      setCityLookup(error instanceof CityNotFoundError ? "unsupported" : "failed");
+      console.warn("City boundary lookup failed", errorDiagnostic(error));
+    });
+  }, []);
 
   useEffect(() => {
     if (!currentPoint || activeCity) return;
     const previous = lastCityLookupRef.current;
-    const now = Date.now();
-    if (
-      previous &&
-      (now - previous.at < 15_000 ||
-        (!cityBoundary &&
-          now - previous.at < 300_000 &&
-          distanceKm(previous.point, currentPoint) < 1))
-    )
-      return;
-    lastCityLookupRef.current = { point: currentPoint, at: now };
-    cityLookupAbortRef.current?.abort();
-    const controller = new AbortController();
-    cityLookupAbortRef.current = controller;
-    fetchCityBoundary(currentPoint, controller.signal)
-      .then(setCityBoundary)
-      .catch((error) => {
-        if (!controller.signal.aborted)
-          console.warn("City boundary lookup failed", errorDiagnostic(error));
-      });
-  }, [activeCity, currentPoint]);
+    if (previous && distanceKm(previous.point, currentPoint) < 1 &&
+        Date.now() - previous.at < (cityBoundary ? 15_000 : 300_000)) return;
+    lookupCurrentCity(currentPoint);
+  }, [activeCity, currentPoint, cityBoundary, lookupCurrentCity]);
 
   useEffect(() => {
     if (!isCityScale || !viewCenter) {
@@ -3501,6 +3476,7 @@ export default function App() {
   }, [accountUserId, currentPoint, historyLoaded, journeyHistory, mapReadyGeneration, passiveLocationStatus, routePlannerOpen]);
 
   const addPoint = (point: Coordinate) => {
+    if (!activeWalkRef.current || journeyFinishedAtRef.current !== null) return;
     if (
       widgetStopRef.current &&
       widgetStopRef.current.walkId === activeWalkRef.current?.id
@@ -3694,13 +3670,11 @@ export default function App() {
   const finishActiveWalk = async () => {
     resetInactivityReminder();
     stopFollowCameraAnimation();
-    if (document.visibilityState === "visible") flushDiscoveryUiRefresh();
     if (
       document.visibilityState === "visible" &&
       deferredLocationUiRef.current
     ) {
       deferredLocationUiRef.current = false;
-      setPoints([...pointsRef.current]);
       setCells([...cellsRef.current]);
       if (lastPointRef.current) setCurrentPoint(lastPointRef.current);
     }
@@ -3741,6 +3715,8 @@ export default function App() {
         ...active,
         finishedAt,
       };
+      pointsRef.current = mergeRoutePoints(pointsRef.current, recordedJourneyPoints(completed));
+      flushDiscoveryUiRefresh();
       if (isAutomaticUpdatesEnabled()) {
         setAutomaticUpdatePending(walkOwner, true);
       }
@@ -4720,261 +4696,10 @@ export default function App() {
     animateFollowCamera(point);
   };
 
-  const journeyBounds = (card: HTMLElement) => {
-    const collapsed =
-      Number.parseFloat(window.getComputedStyle(card).minHeight) || 88;
-    return { collapsed, expanded: card.getBoundingClientRect().height };
-  };
-
-  const journeyVisibleHeight = (card: HTMLElement) => {
-    const { collapsed, expanded } = journeyBounds(card);
-    const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
-    return Math.max(
-      collapsed,
-      Math.min(expanded, viewportHeight - card.getBoundingClientRect().top),
-    );
-  };
-
-  const setJourneyVisibleHeight = (
-    card: HTMLElement,
-    height: number,
-    expandedHeight?: number,
-  ) => {
-    const expanded = expandedHeight ?? journeyBounds(card).expanded;
-    card.style.transform = `translate3d(0, ${journeySheetOffsetPx(expanded, height)}px, 0)`;
-  };
-
-  const settleJourneySheet = useCallback(
-    (
-      expanded: boolean,
-      fromHeight?: number,
-      durationMs = JOURNEY_SETTLE_DURATION_MS,
-    ) => {
-      const card = journeyCardRef.current;
-      if (!card) return;
-      if (expanded !== journeyExpandedRef.current) selectionHaptic();
-      const { collapsed, expanded: expandedHeight } = journeyBounds(card);
-      const targetHeight = expanded ? expandedHeight : collapsed;
-      const startHeight = fromHeight ?? journeyVisibleHeight(card);
-      const reducedMotion = window.matchMedia(
-        "(prefers-reduced-motion: reduce)",
-      ).matches;
-
-      if (journeySettleFrameRef.current !== null) {
-        cancelAnimationFrame(journeySettleFrameRef.current);
-        journeySettleFrameRef.current = null;
-      }
-      journeyAnimationRef.current?.cancel();
-      journeyAnimationRef.current = null;
-      const offsetForHeight = (height: number) =>
-        `translate3d(0, ${journeySheetOffsetPx(expandedHeight, height)}px, 0)`;
-      const startTransform = offsetForHeight(startHeight);
-      const targetTransform = offsetForHeight(targetHeight);
-      const setVisualExpanded = (nextExpanded: boolean) => {
-        journeyExpandedRef.current = nextExpanded;
-        card.dataset.expanded = String(nextExpanded);
-      };
-      card.style.transform = startTransform;
-
-      if (reducedMotion) {
-        setVisualExpanded(expanded);
-        setCitiesExpanded(expanded);
-        card.style.removeProperty("transform");
-        return;
-      }
-
-      // Change visual state without a React render. This keeps the MapLibre tree
-      // and drawer lists out of the animation's critical path, and removes the
-      // content divider immediately when closing begins.
-      setVisualExpanded(expanded);
-
-      journeySettleFrameRef.current = requestAnimationFrame(() => {
-        journeySettleFrameRef.current = null;
-        if (journeyCardRef.current !== card) return;
-        card.style.transform = targetTransform;
-        const animation = card.animate(
-          [{ transform: startTransform }, { transform: targetTransform }],
-          {
-            duration: durationMs,
-            easing: "cubic-bezier(0.32, 0.72, 0, 1)",
-            fill: "both",
-          },
-        );
-        journeyAnimationRef.current = animation;
-        animation.onfinish = () => {
-          if (journeyAnimationRef.current !== animation) return;
-          journeyAnimationRef.current = null;
-          card.style.removeProperty("transform");
-          animation.cancel();
-          setCitiesExpanded(expanded);
-        };
-        animation.oncancel = () => {
-          if (journeyAnimationRef.current === animation) {
-            journeyAnimationRef.current = null;
-          }
-        };
-      });
-    },
-    [],
-  );
-
-  const beginJourneyDrag = (event: React.PointerEvent<HTMLElement>) => {
-    if (event.pointerType === "mouse" && event.button !== 0) return;
-    const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
-    if (
-      nativeApp &&
-      event.pointerType !== "mouse" &&
-      isInSystemGestureZone(viewportHeight, event.clientY)
-    )
-      return;
-    const target = event.target as HTMLElement;
-    const card = journeyCardRef.current;
-    if (!card) return;
-    const header = card.querySelector(
-      ".journey-card__header",
-    ) as HTMLElement | null;
-    const headerRect = header?.getBoundingClientRect();
-    const pointerOffsetFromHeaderTop =
-      headerRect && event.clientY >= headerRect.top
-        ? event.clientY - headerRect.top
-        : 0;
-    if (
-      headerRect &&
-      Boolean(target.closest(".journey-card__header")) &&
-      !shouldAllowHeaderGesture(headerRect.height, pointerOffsetFromHeaderTop)
-    ) {
-      return;
-    }
-    if (
-      !shouldStartJourneyDrag(
-        journeyExpandedRef.current,
-        Boolean(target.closest(".journey-card__header")),
-        Boolean(target.closest(".discovery-control")),
-      )
-    )
-      return;
-    const { collapsed, expanded } = journeyBounds(card);
-    const startHeight = journeyVisibleHeight(card);
-    setJourneyVisibleHeight(card, startHeight, expanded);
-    if (journeySettleFrameRef.current !== null) {
-      cancelAnimationFrame(journeySettleFrameRef.current);
-      journeySettleFrameRef.current = null;
-    }
-    journeyAnimationRef.current?.cancel();
-    journeyAnimationRef.current = null;
-    card.classList.add("journey-card--dragging");
-    const captureTarget = target.closest(".journey-card__handle") ?? event.currentTarget;
-    captureTarget.setPointerCapture(event.pointerId);
-    journeyDragRef.current = {
-      pointerId: event.pointerId,
-      startY: event.clientY,
-      startHeight,
-      currentHeight: startHeight,
-      collapsedHeight: collapsed,
-      expandedHeight: expanded,
-      moved: false,
-      startedExpanded: journeyExpandedRef.current,
-    };
-  };
-
-  const moveJourneyDrag = (event: React.PointerEvent<HTMLElement>) => {
-    const drag = journeyDragRef.current;
-    const card = journeyCardRef.current;
-    if (!drag || !card || drag.pointerId !== event.pointerId) return;
-    const { collapsedHeight: collapsed, expandedHeight: expanded } = drag;
-    const rawHeight = drag.startHeight + drag.startY - event.clientY;
-    const height =
-      rawHeight < collapsed
-        ? collapsed - (collapsed - rawHeight) * 0.22
-        : rawHeight > expanded
-          ? expanded + (rawHeight - expanded) * 0.22
-          : rawHeight;
-    drag.currentHeight = height;
-    drag.moved ||= Math.abs(event.clientY - drag.startY) > 6;
-
-    if (journeyDragFrameRef.current !== null) return;
-    journeyDragFrameRef.current = requestAnimationFrame(() => {
-      if (journeyDragRef.current)
-        setJourneyVisibleHeight(
-          card,
-          journeyDragRef.current.currentHeight,
-          journeyDragRef.current.expandedHeight,
-        );
-      journeyDragFrameRef.current = null;
-    });
-  };
-
-  const endJourneyDrag = (event: React.PointerEvent<HTMLElement>) => {
-    const drag = journeyDragRef.current;
-    const card = journeyCardRef.current;
-    if (!drag || !card || drag.pointerId !== event.pointerId) return;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    if (journeyDragFrameRef.current !== null) {
-      cancelAnimationFrame(journeyDragFrameRef.current);
-      journeyDragFrameRef.current = null;
-    }
-    if (!drag.moved) {
-      card.classList.remove("journey-card--dragging");
-      journeyDragRef.current = null;
-      settleJourneySheet(drag.startedExpanded, drag.currentHeight);
-      return;
-    }
-    event.preventDefault();
-    suppressJourneyClickRef.current = true;
-    window.setTimeout(() => {
-      suppressJourneyClickRef.current = false;
-    }, 0);
-    const { collapsedHeight: collapsed, expandedHeight } = drag;
-    // Pointer-up can arrive before the final pointer-move frame. Apply that
-    // last position so a single, deliberate swipe is never ignored.
-    const rawEndHeight = drag.startHeight + drag.startY - event.clientY;
-    drag.currentHeight =
-      rawEndHeight < collapsed
-        ? collapsed - (collapsed - rawEndHeight) * 0.22
-        : rawEndHeight > expandedHeight
-          ? expandedHeight + (rawEndHeight - expandedHeight) * 0.22
-          : rawEndHeight;
-    const totalDrag = event.clientY - drag.startY;
-    const shouldExpand = shouldExpandJourneySheet(
-      drag.startedExpanded,
-      totalDrag,
-    );
-    card.classList.remove("journey-card--dragging");
-    settleJourneySheet(shouldExpand, drag.currentHeight);
-    journeyDragRef.current = null;
-  };
-
-  const cancelJourneyDrag = (event: React.PointerEvent<HTMLElement>) => {
-    const drag = journeyDragRef.current;
-    const card = journeyCardRef.current;
-    if (!drag || !card || drag.pointerId !== event.pointerId) return;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    if (journeyDragFrameRef.current !== null) {
-      cancelAnimationFrame(journeyDragFrameRef.current);
-      journeyDragFrameRef.current = null;
-    }
-    card.classList.remove("journey-card--dragging");
-    settleJourneySheet(drag.startedExpanded, drag.currentHeight);
-    journeyDragRef.current = null;
-  };
-
-  const suppressClickAfterJourneyDrag = (
-    event: React.MouseEvent<HTMLElement>,
-  ) => {
-    if (!suppressJourneyClickRef.current) return;
-    suppressJourneyClickRef.current = false;
-    event.preventDefault();
-    event.stopPropagation();
-  };
-
   const focusDiscoveredCity = useCallback(
     (city: CityBoundary) => {
       // Close even if an older account has no matching cell geometry to focus.
-      settleJourneySheet(false);
+      collapseJourneySheet();
       setViewedCity(city);
 
       const cityCells = cells.filter((cell) => {
@@ -5057,7 +4782,7 @@ export default function App() {
         },
       );
     },
-    [cells, settleJourneySheet],
+    [cells, collapseJourneySheet],
   );
 
   const toggleMapPerspective = () => {
@@ -5081,6 +4806,14 @@ export default function App() {
       pitch: 0,
       bearing: 0,
       duration: 1500,
+    });
+  };
+
+  const showLocationSettings = (): void => {
+    void openLocationSettings().catch((error: Error) => {
+      console.warn("Could not open location settings", { error: errorDiagnostic(error) });
+      setLocationSettingsError(t("Could not open Settings. Enable location for Hecate in device Settings."));
+      setLocationPermissionToastVisible(true);
     });
   };
 
@@ -5321,7 +5054,7 @@ export default function App() {
       setSyncOpen(false);
       setFavoritePlacementActive(false);
       setFavoriteEditorMode("view");
-      if (journeyExpandedRef.current) settleJourneySheet(false);
+      collapseJourneySheet();
       setSelectedFavoritePlaceId(favorite.id);
       setFavoriteDraft({ ...favorite });
       const map = mapRef.current;
@@ -5334,14 +5067,14 @@ export default function App() {
         duration: 450,
       });
     },
-    [settleJourneySheet],
+    [collapseJourneySheet],
   );
 
   const focusMapOnCoordinates = useCallback(
     (coordinates: GeoJSON.Position[]) => {
       setSyncOpen(false);
       setSelectedFavoritePlaceId(null);
-      if (journeyExpandedRef.current) settleJourneySheet(false);
+      collapseJourneySheet();
       suspendFollowCamera();
       const map = mapRef.current;
       if (!map || coordinates.length === 0) return;
@@ -5368,7 +5101,7 @@ export default function App() {
         },
       );
     },
-    [settleJourneySheet, suspendFollowCamera],
+    [collapseJourneySheet, suspendFollowCamera],
   );
 
   const showRouteOnMap = useCallback(
@@ -5407,7 +5140,7 @@ export default function App() {
     map.stop();
     setCitiesOpen(false);
     setSyncOpen(false);
-    settleJourneySheet(false);
+    collapseJourneySheet();
     setKeepsake({ city, cells: [...cells], map, discoveredKm, percentage });
   };
 
@@ -5415,9 +5148,8 @@ export default function App() {
     setSelectedFavoritePlaceId(null);
     setHighlightedRoutePoints([]);
     setHighlightedNewGroundSegments([]);
-    if (journeyExpandedRef.current)
-      settleJourneySheet(false, undefined, JOURNEY_MAP_TAP_CLOSE_DURATION_MS);
-  }, [settleJourneySheet]);
+    collapseJourneySheet();
+  }, [collapseJourneySheet]);
 
   const handleFavoritePlaceRequest = useCallback(
     ({
@@ -5503,7 +5235,7 @@ export default function App() {
                       tour.step === "city" ? "Open the leaderboard to compare new ground by city. Once you share a city, your rank can appear here as you explore." :
                         "Tap the profile button to find saved places, journeys, achievements, and settings. You can restart this tour there anytime."}
           onNext={tourNeedsAccount ? null : () => {
-            if (tour.step === "stats" && citiesExpanded) settleJourneySheet(false);
+            if (tour.step === "stats" && citiesExpanded) collapseJourneySheet();
             tour.advance(tour.step);
           }}
           onDismiss={tour.dismiss}
@@ -5598,6 +5330,11 @@ export default function App() {
           }}
           destination={routeDestination}
           searchCity={activeCity}
+          cityLookup={cityLookup}
+          onRetryCity={() => { if (currentPoint) lookupCurrentCity(currentPoint); }}
+          locationIssue={locationDisplayStatus === "denied" && nativeApp ? t("Allow location access in Settings to start your journey.") :
+            locationDisplayStatus === "denied" || locationDisplayStatus === "unavailable" ? locationStatusText : null}
+          onOpenSettings={nativeApp && locationDisplayStatus === "denied" ? showLocationSettings : null}
           origin={locationIsCurrent && currentPoint ? currentPoint : null}
           activeRoute={activeNavigationRoute}
           navigationPoint={
@@ -5927,7 +5664,7 @@ export default function App() {
 
       </div>
 
-      {tracking !== "tracking" &&
+      {!routePlannerOpen && tracking !== "tracking" &&
         tracking !== "requesting" &&
         (locationDisplayStatus === "denied" ||
           locationDisplayStatus === "unavailable") && (
@@ -5935,15 +5672,7 @@ export default function App() {
           type="button"
           className={`location-status location-status--${locationDisplayStatus}`}
           disabled={locationDisplayStatus !== "denied"}
-          onClick={() => {
-            void openLocationSettings().catch((error: Error) => {
-              console.warn("Could not open location settings", { error: errorDiagnostic(error) });
-              setLocationSettingsError(
-                t("Could not open Settings. Enable location for Hecate in device Settings."),
-              );
-              setLocationPermissionToastVisible(true);
-            });
-          }}
+          onClick={showLocationSettings}
           aria-live="polite"
           aria-label={locationStatusText}
         >
@@ -5986,7 +5715,7 @@ export default function App() {
             setHighlightedNewGroundSegments([]);
             setSelectedFavoritePlaceId(null);
             suspendFollowCamera();
-            if (journeyExpandedRef.current) settleJourneySheet(false);
+            collapseJourneySheet();
           }}
         >
           <RouteIcon size={21} />
@@ -6001,7 +5730,7 @@ export default function App() {
             onClick={() => {
               selectionHaptic();
               setFavoritePlacementActive(!favoritePlacementActive);
-              if (journeyExpandedRef.current) settleJourneySheet(false);
+              collapseJourneySheet();
             }}
           >
             <SaveIcon size={21} />
@@ -6099,40 +5828,19 @@ export default function App() {
             });
             setRoutePlannerOpen(true);
             suspendFollowCamera();
-            if (journeyExpandedRef.current) settleJourneySheet(false);
+            collapseJourneySheet();
           }}
         />
       )}
 
       {accountUserId && (isCityScale || activeNavigationRoute || showActiveJourneyMetrics || walkFinalizing) && !routePlannerOpen && !simulationRoute && (
-        <section
-          ref={journeyCardRef}
+        <BottomSheet
           className={`journey-card${activeNavigationRoute ? " journey-card--navigating" : ""}`}
-          data-testid="journey-drawer"
-          onPointerDown={beginJourneyDrag}
-          onPointerMove={moveJourneyDrag}
-          onPointerUp={endJourneyDrag}
-          onPointerCancel={cancelJourneyDrag}
-          onClickCapture={suppressClickAfterJourneyDrag}
-        >
-          {nativeApp && (
-            <div
-              className="journey-card__system-gesture-guard"
-              aria-hidden="true"
-              onPointerDown={(event) => event.stopPropagation()}
-            />
-          )}
-          <div className="journey-card__header">
-            <button
-              type="button"
-              className="journey-card__handle"
-              data-testid="journey-expand"
-              aria-label={citiesExpanded ? t("Collapse journey stats") : t("Expand journey stats")}
-              aria-expanded={citiesExpanded}
-              onClick={() => settleJourneySheet(!journeyExpandedRef.current)}
-            >
-              <span />
-            </button>
+          controls={mapActionsRef}
+          native={nativeApp}
+          detent={journeyDetent}
+          onChange={setJourneyDetent}
+          header={<>
             <div className="journey-card__summary">
               {!showActiveJourneyMetrics && <div className="eyebrow">{t("Your discovery")}</div>}
               {showActiveJourneyMetrics && !nativeApp && (
@@ -6223,7 +5931,8 @@ export default function App() {
                 <><span className="play-triangle" />{t("Start")}</>
               )}
             </button>
-          </div>
+          </>}
+        >
           {navigationGuidance}
           <JourneyDetails
             healthSource={healthPreference?.enabled ? healthPreference.source : null}
@@ -6253,7 +5962,7 @@ export default function App() {
               setGlobalMilestonesOpen(true);
             }}
           />
-        </section>
+        </BottomSheet>
       )}
 
       {mapSheet === "coverage" && summaryCity && (
@@ -6264,98 +5973,79 @@ export default function App() {
             <span />  {t("Municipal boundary from OpenStreetMap")} </div>
         </MapSheet>
       )}
-      <div
-        aria-hidden={
-          journeyHistoryOpen ||
-          globalMilestonesOpen ||
-          savedPlacesOpen ||
-          citiesOpen ||
-          achievementsOpen ||
-          undefined
+      <SyncSheet
+        healthPreference={healthPreference}
+        open={syncOpen}
+        mapRewards={mapRewards}
+        highlightedMapReward={highlightedMapReward}
+        onRequiredAchievementOpen={id => {
+          setHighlightedMapReward(null);
+          setHighlightedAchievementId(id);
+          setAchievementsOpen(true);
+        }}
+        onSelectMapReward={selectMapReward}
+        onViewMapReward={viewMapReward}
+        returnHighlight={profileReturnHighlight}
+        onReturnHighlightEnd={() => setProfileReturnHighlight(null)}
+        initialAuthIntent={syncInitialIntent}
+        onClose={closeProfileDialog}
+        onLeaderboardOpen={() => openLeaderboard(accountUserId ? { view: "board", cityName: null } : { view: "ranking" })}
+        onFeedbackOpen={() => setFeedbackOpen(true)}
+        onTourOpen={() => {
+          setSyncOpen(false);
+          collapseJourneySheet();
+          tour.restart();
+        }}
+        reminderEnabled={reminderEnabled}
+        reminderMotionError={reminderMotionError}
+        reminderMotionAllowed={reminderMotionAllowed}
+        notificationPermissionReady={notificationPermissionReady}
+        keyboardInset={keyboardInset}
+        travelledDistance={discoveryProgress.travelledDistance}
+        discoveredCityCount={cityProgresses.length}
+        earnedAchievementCount={earnedAchievementIds.length}
+        achievementCount={achievementEvaluations.length}
+        favoritePlaces={favoritePlaces}
+        onReminderChange={updateReminderEnabled}
+        activityNotificationPreferences={activityNotificationPreferences}
+        onActivityNotificationChange={updateActivityNotificationPreference}
+        onStreakReminderTimeChange={(time) =>
+          updateReminderTime("streakReminderTime", time)
         }
-        inert={
-          journeyHistoryOpen ||
-          globalMilestonesOpen ||
-          savedPlacesOpen ||
-          citiesOpen ||
-          achievementsOpen ||
-          undefined
+        onDiscoveredAreaRemindersChange={updateDiscoveredAreaReminders}
+        onDiscoveryReminderDurationChange={(minutes) =>
+          updateReminderDuration("discoveryReminderMinutes", minutes)
         }
-      >
-        <SyncSheet
-          healthPreference={healthPreference}
-          open={syncOpen}
-          mapRewards={mapRewards}
-          highlightedMapReward={highlightedMapReward}
-          onRequiredAchievementOpen={id => {
-            setHighlightedMapReward(null);
-            setHighlightedAchievementId(id);
-            setAchievementsOpen(true);
-          }}
-          onSelectMapReward={selectMapReward}
-          onViewMapReward={viewMapReward}
-          returnHighlight={profileReturnHighlight}
-          onReturnHighlightEnd={() => setProfileReturnHighlight(null)}
-          initialAuthIntent={syncInitialIntent}
-          onClose={closeProfileDialog}
-          onLeaderboardOpen={() => openLeaderboard(accountUserId ? { view: "board", cityName: null } : { view: "ranking" })}
-          onFeedbackOpen={() => setFeedbackOpen(true)}
-          onTourOpen={() => {
-            setSyncOpen(false);
-            settleJourneySheet(false);
-            tour.restart();
-          }}
-          reminderEnabled={reminderEnabled}
-          reminderMotionError={reminderMotionError}
-          reminderMotionAllowed={reminderMotionAllowed}
-          notificationPermissionReady={notificationPermissionReady}
-          keyboardInset={keyboardInset}
-          travelledDistance={discoveryProgress.travelledDistance}
-          discoveredCityCount={cityProgresses.length}
-          earnedAchievementCount={earnedAchievementIds.length}
-          achievementCount={achievementEvaluations.length}
-          favoritePlaces={favoritePlaces}
-          onReminderChange={updateReminderEnabled}
-          activityNotificationPreferences={activityNotificationPreferences}
-          onActivityNotificationChange={updateActivityNotificationPreference}
-          onStreakReminderTimeChange={(time) =>
-            updateReminderTime("streakReminderTime", time)
-          }
-          onDiscoveredAreaRemindersChange={updateDiscoveredAreaReminders}
-          onDiscoveryReminderDurationChange={(minutes) =>
-            updateReminderDuration("discoveryReminderMinutes", minutes)
-          }
-          onInactivityReminderDurationChange={(minutes) =>
-            updateReminderDuration("inactivityReminderMinutes", minutes)
-          }
-          onDailyReminderTimeChange={(time) =>
-            updateReminderTime("dailyReminderTime", time)
-          }
-          onAllNotificationsChange={updateAllNotifications}
-          onGpxImport={importGpxFile}
-          onShowGpxImport={showImportedRoutesOnMap}
-          onShowGpxImportRoute={showRouteById}
-          onWalkingStatsOpen={() => {
-            setJourneyPanelOrigin("profile");
-            setGlobalMilestonesOpen(true);
-          }}
-          onJourneyHistoryOpen={() => {
-            setJourneyPanelOrigin("profile");
-            setJourneyHistoryOpen(true);
-          }}
-          onCitiesOpen={() => {
-            setCitiesOpen(true);
-          }}
-          onAchievementsOpen={() => {
-            setHighlightedMapReward(null);
-            setHighlightedAchievementId(null);
-            setAchievementsOpen(true);
-          }}
-          onSavedPlacesOpen={() => {
-            setSavedPlacesOpen(true);
-          }}
-        />
-      </div>
+        onInactivityReminderDurationChange={(minutes) =>
+          updateReminderDuration("inactivityReminderMinutes", minutes)
+        }
+        onDailyReminderTimeChange={(time) =>
+          updateReminderTime("dailyReminderTime", time)
+        }
+        onAllNotificationsChange={updateAllNotifications}
+        onGpxImport={importGpxFile}
+        onShowGpxImport={showImportedRoutesOnMap}
+        onShowGpxImportRoute={showRouteById}
+        onWalkingStatsOpen={() => {
+          setJourneyPanelOrigin("profile");
+          setGlobalMilestonesOpen(true);
+        }}
+        onJourneyHistoryOpen={() => {
+          setJourneyPanelOrigin("profile");
+          setJourneyHistoryOpen(true);
+        }}
+        onCitiesOpen={() => {
+          setCitiesOpen(true);
+        }}
+        onAchievementsOpen={() => {
+          setHighlightedMapReward(null);
+          setHighlightedAchievementId(null);
+          setAchievementsOpen(true);
+        }}
+        onSavedPlacesOpen={() => {
+          setSavedPlacesOpen(true);
+        }}
+      />
       <GlobalMilestonesSheet
         onRecap={openJourneyRecap}
         journeys={journeyHistory}
@@ -6364,10 +6054,9 @@ export default function App() {
         travelledKm={discoveryProgress.travelledDistance}
         walkingStats={discoveryProgress.walkingStats}
         discoveredCityCount={cityProgresses.length}
-        backLabel={t("Back to profile")}
+        backLabel={journeyPanelOrigin === "drawer" ? t("Back to journey") : t("Back to profile")}
         onBack={() => {
-          setSyncOpen(true);
-          setProfileReturnHighlight(journeyPanelOrigin === "drawer" ? "stats" : null);
+          if (journeyPanelOrigin === "profile") setProfileReturnHighlight("stats");
           setGlobalMilestonesOpen(false);
         }}
         onClose={closeProfileDialog}
@@ -6413,24 +6102,21 @@ export default function App() {
         onBack={() => setAchievementsOpen(false)}
         onClose={closeProfileDialog}
       />
-      {journeyHistoryOpen && <JourneyHistory onRecap={openJourneyRecap} backLabel={t("Back to profile")} journeys={journeyHistory} loading={!historyLoaded} filters={journeyHistoryFilters} onFiltersChange={setJourneyHistoryFilters} onBack={() => {
-        setSyncOpen(true);
-        setProfileReturnHighlight(journeyPanelOrigin === "drawer" ? "history" : null);
+      {journeyHistoryOpen && <JourneyHistory onRecap={openJourneyRecap} backLabel={journeyPanelOrigin === "drawer" ? t("Back to journey") : t("Back to profile")} journeys={journeyHistory} loading={!historyLoaded} filters={journeyHistoryFilters} onFiltersChange={setJourneyHistoryFilters} onBack={() => {
+
+        if (journeyPanelOrigin === "profile") setProfileReturnHighlight("history");
         setJourneyHistoryOpen(false);
       }} onClose={closeProfileDialog} onShowMap={journey => {
         showCompletedJourneyOnMap(journey.points, journey.newGroundSegments);
         setJourneyHistoryOpen(false);
       }} />}
       {explorationSummary && (
-        <div className="exploration-recap-backdrop" role="presentation" onClick={event => { if (event.target === event.currentTarget) setExplorationSummary(null); }}>
+        <SheetDialog className="exploration-recap-backdrop" labelledBy="exploration-recap-title" onDismiss={() => setExplorationSummary(null)}>
           <section
             className="exploration-recap"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="exploration-recap-title"
           >
             <div className="eyebrow">{explorationSummary.cityName || t("Journey recap")}</div>
-            <h2 id="exploration-recap-title" data-testid="guide-recap">
+            <h2 id="exploration-recap-title" tabIndex={-1} data-testid="guide-recap">
               {Math.round(explorationSummary.newGroundKm * 1000) > 0
                 ? t("{{distance}} of new ground", { distance: formatDistance(explorationSummary.newGroundKm) })
                 : t("Exploration complete")}
@@ -6469,7 +6155,7 @@ export default function App() {
             )}
             <div className="exploration-recap__date">{formatJourneyPeriod(explorationSummary.startedAt, explorationSummary.finishedAt)}</div>
             <div className="exploration-recap__actions">
-              <button type="button" data-testid="recap-close" onClick={() => setExplorationSummary(null)}>{t("Done")}</button>
+              <button type="button" data-swipe-back data-testid="recap-close" onClick={() => setExplorationSummary(null)}>{t("Done")}</button>
               <button
                 className="exploration-recap__view"
                 type="button"
@@ -6482,7 +6168,7 @@ export default function App() {
               >{t("View on map")}</button>
             </div>
           </section>
-        </div>
+        </SheetDialog>
       )}
       {feedbackOpen && accountUserId && (
         <FeedbackForm
