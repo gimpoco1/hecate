@@ -47,6 +47,8 @@
 	<string>Hecate uses your location to show your position, map the places you explore during a journey, and suggest recording when discovery reminders are enabled.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Show daily steps and each journey’s steps and active calories. These values stay on this device.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+<string>Hecate uses Apple Health to display your steps and active calories during your journeys. Hecate does not write data to Apple Health.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
