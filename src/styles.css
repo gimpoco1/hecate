@@ -1536,7 +1536,8 @@ html[data-touch] :is(button, summary, a, [tabindex="-1"]):focus {
   align-items: center;
   gap: 7px;
 }
-.profile-stats-label { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.profile-stats-level { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.profile-stats-level svg { width: 16px; height: 16px; }
 .world-level {
   white-space: nowrap;
   flex: 0 0 auto;

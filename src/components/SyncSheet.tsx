@@ -31,6 +31,7 @@ import {
 import { clearReminderPreference } from "../explorationReminder";
 import { reminderMotionPermissionLabel, openLocationSettings, readLocationAuthorization, type LocationAuthorization } from "../location";
 import { isSyncConfigured, supabase } from "../storage";
+import { WorldMilestoneIcon } from "./WorldMilestones";
 import { currentWorldMilestone, worldLevelLabel } from "../badges";
 import { displayNameForUser, loadMyLeaderboardProfile } from "../leaderboard";
 import type { FavoritePlace } from "../favoritePlaces";
@@ -667,7 +668,11 @@ export function SyncSheet({
                     >
                       <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d={mdiChartBar} /></svg>
                     </span>
-                    <strong className="profile-stats-label">{t("Walking stats")} <small className="world-level">{worldLevelLabel(currentWorldRank)}</small></strong>
+                    <strong>{t("Walking stats")}</strong>
+                    <small className="profile-stats-level">
+                      <WorldMilestoneIcon icon={currentWorldRank.icon} />
+                      {worldLevelLabel(currentWorldRank)}
+                    </small>
                     <ChevronIcon size={15} strokeWidth={2.3} />
                   </button>
                   <button type="button" className="account-feature-tile" data-testid="profile-journey-history" onClick={onJourneyHistoryOpen}>

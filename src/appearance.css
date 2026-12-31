@@ -54,7 +54,7 @@
 :root[data-theme="dark"] .favorite-marker { --forest: #213c3b; --paper: #20292e; }
 
 :root[data-theme="dark"] .map-actions button,
-:root[data-theme="dark"] .avatar-button,
+:root[data-theme="dark"] :is(.avatar-button, .brand__mark),
 :root[data-theme="dark"] .icon-button {
   color: #eef4ef;
   background: #243139;
@@ -96,7 +96,6 @@
 :root[data-theme="dark"] .hecate-mark__flame { stroke: #6f91a5; fill: #d9f26a; }
 :root[data-theme="dark"] .hecate-mark__bowl { fill: #a4becc; }
 :root[data-theme="dark"] .hecate-mark__handle { fill: #6f91a5; }
-:root[data-theme="dark"] .brand__mark { background: radial-gradient(circle at 50% 40%, #30404d, #1c2935); border-color: #566e7e; }
 :root[data-theme="dark"] .brand__mark .hecate-mark__flame { fill: #f5ff58; }
 
 
