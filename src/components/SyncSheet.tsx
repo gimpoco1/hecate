@@ -1,3 +1,4 @@
+import { formatDistance } from "../distanceFormat";
 import { SheetDialog, SheetHeader } from "./SheetDialog";
 import { HealthSetting } from "./JourneyHealth";
 import { clearHealthPreference, type HealthPreference } from "../journeyHealth";
@@ -13,10 +14,10 @@ import { notificationSettingsWarning } from "../notificationPermissions";
 import { ReminderDuration } from "./ReminderDuration";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { useAppearance } from "../appearance";
-import { mdiHistory, mdiPaletteOutline } from "@mdi/js";
+import { mdiChartBar, mdiCogOutline, mdiHistory, mdiMessageTextOutline, mdiPaletteOutline } from "@mdi/js";
 import { DISCOVERY_REMINDER_DURATIONS, INACTIVITY_REMINDER_DURATIONS } from "../reminderDurations";
 import { ReminderTime } from "./ReminderTime";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Browser } from "@capacitor/browser";
 import { App as CapacitorApp } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
@@ -30,22 +31,23 @@ import {
 import { clearReminderPreference } from "../explorationReminder";
 import { reminderMotionPermissionLabel, openLocationSettings, readLocationAuthorization, type LocationAuthorization } from "../location";
 import { isSyncConfigured, supabase } from "../storage";
-import { currentWorldMilestone } from "../badges";
+import { currentWorldMilestone, worldLevelLabel } from "../badges";
 import { displayNameForUser, loadMyLeaderboardProfile } from "../leaderboard";
 import type { FavoritePlace } from "../favoritePlaces";
-import { WorldMilestoneIcon } from "./WorldMilestones";
 import {
   AchievementsIcon,
   BellIcon,
   CoffeeIcon,
   CitiesIcon,
   ChevronIcon,
+  ExternalLinkIcon,
   InfoIcon,
   WarningIcon,
   LeaderboardIcon,
   RouteIcon,
   SaveIcon,
   SignOutIcon,
+  TrashIcon,
   XIcon,
 } from "./Icons";
 import type { Coordinate } from "../types";
@@ -62,8 +64,6 @@ type Props = {
   onSelectMapReward: (reward: MapReward) => void;
   onViewMapReward: (reward: MapReward) => void;
   open: boolean;
-  returnHighlight: "history" | "stats" | null;
-  onReturnHighlightEnd: () => void;
   initialAuthIntent?: PasswordIntent;
   onClose: () => void;
   onLeaderboardOpen: () => void;
@@ -74,6 +74,8 @@ type Props = {
   reminderMotionAllowed: boolean | null;
   notificationPermissionReady: boolean | null;
   keyboardInset: number;
+  discoveryDistance: number;
+  journeyCount: number;
   travelledDistance: number;
   discoveredCityCount: number;
   earnedAchievementCount: number;
@@ -180,8 +182,6 @@ export function SyncSheet({
   onSelectMapReward,
   onViewMapReward,
   open,
-  returnHighlight,
-  onReturnHighlightEnd,
   initialAuthIntent = "signin",
   onClose,
   onLeaderboardOpen,
@@ -192,6 +192,8 @@ export function SyncSheet({
   reminderMotionAllowed,
   notificationPermissionReady,
   keyboardInset,
+  discoveryDistance,
+  journeyCount,
   travelledDistance,
   discoveredCityCount,
   earnedAchievementCount,
@@ -233,9 +235,14 @@ export function SyncSheet({
   const [reminderError, setReminderError] = useState("");
   const [gpxImportPending, setGpxImportPending] = useState(false);
   const [gpxImportSheetOpen, setGpxImportSheetOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const closeSettings = (): void => setSettingsOpen(false);
   const [appearanceSheetOpen, setAppearanceSheetOpen] = useState(false);
   useEffect(() => {
-    if (highlightedMapReward !== null) setAppearanceSheetOpen(true);
+    if (highlightedMapReward !== null) {
+      setSettingsOpen(true);
+      setAppearanceSheetOpen(true);
+    }
   }, [highlightedMapReward]);
   const [languageSheetOpen, setLanguageSheetOpen] = useState(false);
   const { preference: appearancePreference } = useAppearance();
@@ -246,14 +253,6 @@ export function SyncSheet({
   const [locationAuthorization, setLocationAuthorization] =
     useState<LocationAuthorization | null>(null);
   const [locationAuthorizationError, setLocationAuthorizationError] = useState("");
-  const historyTileRef = useRef<HTMLButtonElement>(null);
-  const statsTileRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open || returnHighlight === null) return;
-    const tile = returnHighlight === "history" ? historyTileRef.current : statsTileRef.current;
-    tile?.scrollIntoView({ block: "nearest", behavior: "auto" });
-  }, [open, returnHighlight]);
-
   useEffect(() => {
     if (!notificationSettingsSheetOpen || !Capacitor.isNativePlatform()) return;
     let active = true;
@@ -356,6 +355,7 @@ export function SyncSheet({
   useEffect(() => {
     if (!open) {
       setAppleAccessRemoval(false);
+      setSettingsOpen(false);
       setConfirmingDelete(false);
       setNotificationSettingsSheetOpen(false);
       setAppearanceSheetOpen(false);
@@ -542,6 +542,11 @@ export function SyncSheet({
     setConfirmPassword("");
     setMessage("");
   };
+  const legalLinks = <nav className="account-legal-links" aria-label={t("Legal and support")}>
+    <a href="/privacy-policy.html">{t("Privacy Policy")}</a>
+    <span aria-hidden="true">·</span>
+    <a href="/support.html">{t("Support")}</a>
+  </nav>;
   const currentWorldRank = currentWorldMilestone(travelledDistance);
 
   const openCoffeeSupport = async () => {
@@ -609,35 +614,6 @@ export function SyncSheet({
   return (
     <SheetDialog className={`sheet-backdrop profile-backdrop${keyboardInset ? " sheet-backdrop--keyboard" : ""}`}
       style={keyboardInset ? { bottom: `${keyboardInset}px` } : undefined} labelledBy="sync-title" onDismiss={onClose}>
-      {gpxToast && (
-        <div
-          className={`account-toast account-toast--${gpxToast.tone}`}
-          role={gpxToast.tone === "error" ? "alert" : "status"}
-          aria-live={gpxToast.tone === "error" ? "assertive" : "polite"}
-          onClick={(event) => event.stopPropagation()}
-        >
-          <span className="account-toast__mark" aria-hidden="true">
-            {gpxToast.tone === "success"
-              ? "✓"
-              : gpxToast.tone === "error"
-                ? "!"
-                : "i"}
-          </span>
-          <span className="account-toast__message">{gpxToast.message}</span>
-          {gpxToast.points && gpxToast.points.length > 0 && (
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                const points = gpxToast.points;
-                if (!points || points.length === 0) return;
-                onShowGpxImport(points);
-                setGpxToast(null);
-              }}
-            >{t("Show on map")}</button>
-          )}
-        </div>
-      )}
       <section
         className={user ? "sheet" : "sheet sign-in-sheet"}
         onClick={(event) => event.stopPropagation()}
@@ -650,6 +626,9 @@ export function SyncSheet({
         >
           <XIcon />
         </button>
+        {user && <button type="button" className="icon-button profile-settings" data-testid="profile-settings" aria-label={t("Settings")} onClick={() => setSettingsOpen(true)}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={mdiCogOutline} /></svg>
+        </button>}
         <h2 id="sync-title">{user ? t("Profile") : t("Make this map yours")}</h2>
         {!user && <p>{t("Browse the map as a guest. Sign in to record journeys and reveal new streets.")}</p>}
         {languageSheetOpen && <LanguageSettings onBack={() => setLanguageSheetOpen(false)} onClose={() => { setLanguageSheetOpen(false); onClose(); }} />}
@@ -665,32 +644,37 @@ export function SyncSheet({
                   </span>
                   <span>
                     <strong>{accountDisplayName}</strong>
-                    <small>{accountEmail}</small>
+                    {user.email && user.email !== accountDisplayName && <small>{user.email}</small>}
                   </span>
                 </div>
               </div>
+              <dl className="journey-week__totals profile-totals">
+                <div><dt>{t("New ground")}</dt><dd>{formatDistance(discoveryDistance)}</dd></div>
+                <div><dt>{t("Walking journeys")}</dt><dd>{journeyCount}</dd></div>
+                <div><dt>{t("Cities")}</dt><dd>{discoveredCityCount}</dd></div>
+              </dl>
               <nav className="account-navigation" aria-label={t("Profile features")}>
-                <div className="account-navigation__heading">
-                  <strong>{t("Your activity")}</strong>
-                </div>
                 <div className="account-activity-grid">
                   <button
                     type="button"
-                    ref={statsTileRef}
+                    className="account-feature-tile"
                     data-testid="profile-journey-stats"
-                    className={`account-feature-tile${returnHighlight === "stats" ? " account-feature-tile--return" : ""}`}
-                    onAnimationEnd={event => { if (event.target === event.currentTarget) onReturnHighlightEnd(); }}
-                    aria-label={t("Open walking stats. Current global rank: {{value0}}.", { value0: currentWorldRank.title })}
                     onClick={onWalkingStatsOpen}
                   >
                     <span
                       className="account-feature-tile__mark"
                       aria-hidden="true"
                     >
-                      <WorldMilestoneIcon icon={currentWorldRank.icon} />
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d={mdiChartBar} /></svg>
                     </span>
-                    <strong>{t("Walking stats")}</strong>
-                    <small>{t("Stats and milestones")}</small>
+                    <strong className="profile-stats-label">{t("Walking stats")} <small className="world-level">{worldLevelLabel(currentWorldRank)}</small></strong>
+                    <ChevronIcon size={15} strokeWidth={2.3} />
+                  </button>
+                  <button type="button" className="account-feature-tile" data-testid="profile-journey-history" onClick={onJourneyHistoryOpen}>
+                    <span className="account-feature-tile__mark" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d={mdiHistory} /></svg>
+                    </span>
+                    <strong>{t("Journey history")}</strong>
                     <ChevronIcon size={15} strokeWidth={2.3} />
                   </button>
                   <button
@@ -706,7 +690,7 @@ export function SyncSheet({
                       <CitiesIcon size={18} />
                     </span>
                     <strong>{t("Cities")}</strong>
-                    <small>{t("{{value0}} explored", { value0: discoveredCityCount })}</small>
+                    <small>{discoveredCityCount}</small>
                     <ChevronIcon size={15} strokeWidth={2.3} />
                   </button>
                   <button
@@ -722,12 +706,13 @@ export function SyncSheet({
                       <AchievementsIcon size={18} />
                     </span>
                     <strong>{t("Achievements")}</strong>
-                    <small>{t("{{value0}} of {{value1}} earned", { value0: earnedAchievementCount, value1: achievementCount })}</small>
+                    <small>{earnedAchievementCount}/{achievementCount}</small>
                     <ChevronIcon size={15} strokeWidth={2.3} />
                   </button>
                   <button
                     type="button"
                     className="account-feature-tile"
+                    data-testid="profile-saved-places"
                     onClick={onSavedPlacesOpen}
                     aria-label={t("Open saved places. {{value0}} saved across {{value1}} collections.", { value0: favoritePlaces.length, value1: favoriteCollectionCount })}
                   >
@@ -738,17 +723,7 @@ export function SyncSheet({
                       <SaveIcon size={18} strokeWidth={2} />
                     </span>
                     <strong>{t("Saved places")}</strong>
-                    <small>
-                      {favoritePlaces.length}{" "}
-                      {t("placeLabel", { count: favoritePlaces.length })}
-                    </small>
-                    <ChevronIcon size={15} strokeWidth={2.3} />
-                  </button>
-                  <button type="button" ref={historyTileRef} className={`account-feature-tile${returnHighlight === "history" ? " account-feature-tile--return" : ""}`} onAnimationEnd={event => { if (event.target === event.currentTarget) onReturnHighlightEnd(); }} data-testid="profile-journey-history" onClick={onJourneyHistoryOpen}>
-                    <span className="account-feature-tile__mark" aria-hidden="true">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d={mdiHistory} /></svg>
-                    </span>
-                    <strong>{t("Journey history")}</strong>
+                    <small>{favoritePlaces.length}</small>
                     <ChevronIcon size={15} strokeWidth={2.3} />
                   </button>
                 </div>
@@ -756,33 +731,24 @@ export function SyncSheet({
                   <strong>{t("Community")}</strong>
                 </div>
                 <section
-                  className="account-community-card"
+                  className="account-activity-grid"
                   aria-label={t("Community")}
                 >
                   <button
                     type="button"
-                    className="account-community-link account-community-link--grouped"
+                    className="account-feature-tile"
                     data-testid="profile-leaderboard-open"
                     aria-label={t("Open the public leaderboard")}
                     onClick={onLeaderboardOpen}
                   >
                     <span
-                      className="account-community-link__mark"
+                      className="account-feature-tile__mark"
                       aria-hidden="true"
                     >
                       <LeaderboardIcon size={18} />
                     </span>
-                    <span>
-                      <strong>{t("Leaderboard")}</strong>
-                      <small>{t("Compare new ground discovered in each city")}</small>
-                    </span>
-                    <span
-                      className="account-community-link__action"
-                      aria-hidden="true"
-                    >
-                      <small>{t("Open")}</small>
-                      <ChevronIcon size={16} strokeWidth={2.3} />
-                    </span>
+                    <strong>{t("Leaderboard")}</strong>
+                    <ExternalLinkIcon size={17} strokeWidth={2} />
                   </button>
                   <details className="account-leaderboard-guide" data-testid="profile-leaderboard-guide">
                     <summary>
@@ -801,114 +767,50 @@ export function SyncSheet({
                       <p>{t("Return to “{{ranking}}” to change your shared cities or remove your public ranking.", { ranking: t("My ranking") })}</p>
                     </div>
                   </details>
-                  <section
-                    className="account-community-settings"
-                    aria-label={t("Community settings")}
-                  >
-                    <div className="account-setting">
-                      <div>
-                        <strong>{t("Live data")}</strong>
-                        <p>{t("After you join, your ranking updates when a completed journey syncs. With this off, choose “{{update}}” on the leaderboard.", { update: t("Update my ranking") })}</p>
-                      </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={autoUpdatesEnabled}
-                        aria-label={t("Automatic updates")}
-                        onClick={() => {
-                          const next = !autoUpdatesEnabled;
-                          setAutoUpdatesEnabled(next);
-                          setAutomaticUpdatesEnabled(next);
-                        }}
-                      >
-                        {autoUpdatesEnabled ? t("On") : t("Off")}
-                      </button>
-                    </div>
-                  </section>
                 </section>
               </nav>
-              <div className="account-navigation__heading account-navigation__heading--settings">
-                <strong>{t("Settings")}</strong>
-                <small>{t("Manage your alerts, imports, and app preferences")}</small>
-              </div>
-              <section
-                className="account-settings-panel account-settings-panel--links"
-                aria-label={t("Account settings")}
-              >
-                <button
-                  type="button"
-                  className="account-settings-link"
-                  data-testid="appearance-open"
-                  aria-label={t("Open appearance settings")}
-                  onClick={() => setAppearanceSheetOpen(true)}
-                >
-                  <span className="account-settings-link__mark" aria-hidden="true">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d={mdiPaletteOutline} /></svg>
-                  </span>
-                  <span>
-                    <strong>{t("Appearance")}</strong>
-                    <small>{appearancePreference === "system" ? t("System · follows your device") : appearancePreference === "dark" ? t("Dark mode") : t("Light mode")}</small>
-                  </span>
-                  <ChevronIcon size={16} strokeWidth={2.3} />
-                </button>
-                <LanguageButton onClick={() => setLanguageSheetOpen(true)} />
-                {healthPreference && <HealthSetting preference={healthPreference} />}
-                <button
-                  type="button"
-                  className="account-settings-link"
-                  aria-label={t("Open notification settings")}
-                  onClick={() => setNotificationSettingsSheetOpen(true)}
-                >
-                  <span
-                    className="account-settings-link__mark"
-                    aria-hidden="true"
-                  >
-                    <BellIcon size={18} />
-                  </span>
-                  <span>
-                    <strong>{t("Notifications")}</strong>
-                    <small>{t("Choose the discovery nudges you want to receive")}</small>
-                  </span>
-                  <ChevronIcon size={16} strokeWidth={2.3} />
-                </button>
-                <button
-                  type="button"
-                  className="account-settings-link"
-                  aria-label={t("Open GPX import")}
-                  onClick={() => setGpxImportSheetOpen(true)}
-                >
-                  <span
-                    className="account-settings-link__mark"
-                    aria-hidden="true"
-                  >
-                    <RouteIcon size={18} strokeWidth={2} />
-                  </span>
-                  <span>
-                    <strong>{t("Import GPX")}</strong>
-                    <small>{t("Add routes from GPX files")}</small>
-                  </span>
-                  <ChevronIcon size={16} strokeWidth={2.3} />
-                </button>
+              <section className="account-project-support" aria-labelledby="profile-support-title">
+                <div className="account-navigation__heading">
+                  <strong id="profile-support-title">{t("Support Hecate")}</strong>
+                </div>
+                <div className="account-activity-grid">
+                  <button type="button" className="account-feature-tile" onClick={() => void openCoffeeSupport()}>
+                    <span className="account-feature-tile__mark" aria-hidden="true"><CoffeeIcon size={18} /></span>
+                    <strong>{t("Buy me a coffee")}</strong>
+                    <ExternalLinkIcon size={17} strokeWidth={2} />
+                  </button>
+                  <button type="button" className="account-feature-tile" data-testid="profile-feedback" onClick={onFeedbackOpen}>
+                    <span className="account-feature-tile__mark" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d={mdiMessageTextOutline} /></svg>
+                    </span>
+                    <strong>{t("Share feedback")}</strong>
+                    <ChevronIcon size={15} strokeWidth={2.3} />
+                  </button>
+                </div>
               </section>
-              <button
-                className="sign-out-button"
-                type="button"
-                onClick={signOut}
-                disabled={authPending}
-              >
-                <SignOutIcon size={18} />
-                {t("Sign out")} </button>
-              {!confirmingDelete ? (
-                <button
-                  className="delete-account-button"
-                  type="button"
-                  onClick={() => {
-                    setConfirmingDelete(true);
-                    setMessage("");
-                  }}
-                  disabled={authPending}
-                >{t("Delete account")}</button>
-              ) : (
+              {legalLinks}
+              <div className="account-activity-grid">
+                <button className="account-feature-tile sign-out-button" type="button" onClick={signOut} disabled={authPending}>
+                  <span className="account-feature-tile__mark" aria-hidden="true"><SignOutIcon size={18} /></span>
+                  <strong>{t("Sign out")}</strong>
+                </button>
+                {!confirmingDelete && (
+                  <button
+                    className="account-feature-tile delete-account-button"
+                    type="button"
+                    data-testid="profile-delete-open"
+                    disabled={authPending}
+                    onClick={() => {
+                      setConfirmingDelete(true);
+                      setMessage("");
+                    }}
+                  >
+                    <span className="account-feature-tile__mark" aria-hidden="true"><TrashIcon size={18} /></span>
+                    <strong>{t("Delete account")}</strong>
+                  </button>
+                )}
+              </div>
+              {confirmingDelete && (
                 <div
                   className="delete-confirmation"
                   role="alertdialog"
@@ -923,6 +825,8 @@ export function SyncSheet({
                   <div className="delete-confirmation__actions">
                     <button
                       type="button"
+                      autoFocus
+                      data-testid="profile-delete-cancel"
                       data-swipe-back onClick={() => setConfirmingDelete(false)}
                       disabled={authPending}
                     >{t("Cancel")}</button>
@@ -946,12 +850,131 @@ export function SyncSheet({
                 </div>
               )}
             </div>
+            {settingsOpen && <SheetDialog className="sheet-backdrop gpx-import-backdrop" labelledBy="settings-title" onDismiss={closeSettings}>
+              {gpxToast && (
+                <div
+                  className={`account-toast account-toast--${gpxToast.tone}`}
+                  role={gpxToast.tone === "error" ? "alert" : "status"}
+                  aria-live={gpxToast.tone === "error" ? "assertive" : "polite"}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <span className="account-toast__mark" aria-hidden="true">
+                    {gpxToast.tone === "success"
+                      ? "✓"
+                      : gpxToast.tone === "error"
+                        ? "!"
+                        : "i"}
+                  </span>
+                  <span className="account-toast__message">{gpxToast.message}</span>
+                  {gpxToast.points && gpxToast.points.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        const points = gpxToast.points;
+                        if (!points || points.length === 0) return;
+                        onShowGpxImport(points);
+                        setGpxToast(null);
+                      }}
+                    >{t("Show on map")}</button>
+                  )}
+                </div>
+              )}
+              <section className="sheet profile-collection-sheet profile-preferences">
+                <SheetHeader id="settings-title" testId="settings" title={t("Settings")} eyebrow={t("Profile")}
+                  backLabel={t("Back to profile")} closeLabel={t("Close")} onBack={closeSettings} onClose={onClose} />
+                <h3>{t("Preferences")}</h3>
+                <section
+                  className="account-settings-panel account-settings-panel--links"
+                  aria-label={t("Account settings")}
+                >
+                  <button
+                    type="button"
+                    className="account-settings-link"
+                    data-testid="appearance-open"
+                    aria-label={t("Open appearance settings")}
+                    onClick={() => setAppearanceSheetOpen(true)}
+                  >
+                    <span className="account-settings-link__mark" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d={mdiPaletteOutline} /></svg>
+                    </span>
+                    <span>
+                      <strong>{t("Appearance")}</strong>
+                      <small>{appearancePreference === "system" ? t("System · follows your device") : appearancePreference === "dark" ? t("Dark mode") : t("Light mode")}</small>
+                    </span>
+                    <ChevronIcon size={16} strokeWidth={2.3} />
+                  </button>
+                  <LanguageButton onClick={() => setLanguageSheetOpen(true)} />
+                  {healthPreference && <HealthSetting preference={healthPreference} />}
+                  <button
+                    type="button"
+                    className="account-settings-link"
+                    aria-label={t("Open notification settings")}
+                    onClick={() => setNotificationSettingsSheetOpen(true)}
+                  >
+                    <span
+                      className="account-settings-link__mark"
+                      aria-hidden="true"
+                    >
+                      <BellIcon size={18} />
+                    </span>
+                    <span>
+                      <strong>{t("Notifications")}</strong>
+                      <small>{t("Choose the discovery nudges you want to receive")}</small>
+                    </span>
+                    <ChevronIcon size={16} strokeWidth={2.3} />
+                  </button>
+                </section>
+                <h3>{t("Your data")}</h3>
+                <section className="account-settings-panel account-settings-panel--links">
+                  <button
+                    type="button"
+                    className="account-settings-link"
+                    aria-label={t("Open GPX import")}
+                    onClick={() => setGpxImportSheetOpen(true)}
+                  >
+                    <span
+                      className="account-settings-link__mark"
+                      aria-hidden="true"
+                    >
+                      <RouteIcon size={18} strokeWidth={2} />
+                    </span>
+                    <span>
+                      <strong>{t("Import GPX")}</strong>
+                      <small>{t("Add routes from GPX files")}</small>
+                    </span>
+                    <ChevronIcon size={16} strokeWidth={2.3} />
+                  </button>
+                  <button
+                    className="account-settings-link"
+                    data-testid="leaderboard-auto-updates"
+                    type="button"
+                    role="switch"
+                    aria-checked={autoUpdatesEnabled}
+                    onClick={() => {
+                      const next = !autoUpdatesEnabled;
+                      setAutoUpdatesEnabled(next);
+                      setAutomaticUpdatesEnabled(next);
+                    }}
+                  >
+                    <span className="account-settings-link__mark" aria-hidden="true"><LeaderboardIcon size={18} /></span>
+                    <span>
+                      <strong>{t("Leaderboard")}</strong>
+                      <small>{t("Update my ranking when journeys sync.")}</small>
+                    </span>
+                    <strong aria-hidden="true">{autoUpdatesEnabled ? t("On") : t("Off")}</strong>
+                  </button>
+                </section>
+                <h3>{t("Support")}</h3>
+                {tourButton}
+              </section>
+            </SheetDialog>}
             {appearanceSheetOpen && (
               <SheetDialog className="sheet-backdrop gpx-import-backdrop" labelledBy="appearance-settings-title" onDismiss={() => setAppearanceSheetOpen(false)}>
                 <section className="sheet profile-collection-sheet appearance-settings-sheet"
                   data-testid="appearance-panel" onClick={(event) => event.stopPropagation()}>
                   <SheetHeader id="appearance-settings-title" testId="appearance" title={t("Appearance")} eyebrow={t("Preferences")}
-                    backLabel={t("Back to profile")} closeLabel={t("Close appearance settings")} onBack={() => setAppearanceSheetOpen(false)} onClose={() => { setAppearanceSheetOpen(false); onClose(); }} />
+                    backLabel={t("Back")} closeLabel={t("Close appearance settings")} onBack={() => setAppearanceSheetOpen(false)} onClose={() => { setAppearanceSheetOpen(false); onClose(); }} />
                   <AppearanceSettings highlightedMapReward={highlightedMapReward} onRequiredAchievementOpen={onRequiredAchievementOpen} mapRewards={mapRewards} onSelectMapReward={onSelectMapReward} onViewMapReward={onViewMapReward} />
                 </section>
               </SheetDialog>
@@ -963,7 +986,7 @@ export function SyncSheet({
                   onClick={(event) => event.stopPropagation()}
                 >
                   <SheetHeader id="gpx-import-sheet-title" testId="gpx" title={t("Import GPX")} eyebrow={t("Your data")}
-                    backLabel={t("Back to profile")} closeLabel={t("Close GPX import")} onBack={() => setGpxImportSheetOpen(false)}
+                    backLabel={t("Back")} closeLabel={t("Close GPX import")} onBack={() => setGpxImportSheetOpen(false)}
                     onClose={() => { setGpxImportSheetOpen(false); onClose(); }} />
                   <div className="gpx-import-sheet__content">
                     <p className="gpx-import-sheet__file-description">{t("Import a GPX file exported from Hecate, Strava, or another activity app to add the route to your map.")}</p>
@@ -1044,7 +1067,7 @@ export function SyncSheet({
                   onClick={(event) => event.stopPropagation()}
                 >
                   <SheetHeader id="notification-settings-sheet-title" testId="notifications" title={t("Notifications")} eyebrow={t("Your reminders")}
-                    backLabel={t("Back to profile")} closeLabel={t("Close notification settings")} onBack={() => setNotificationSettingsSheetOpen(false)}
+                    backLabel={t("Back")} closeLabel={t("Close notification settings")} onBack={() => setNotificationSettingsSheetOpen(false)}
                     onClose={() => { setNotificationSettingsSheetOpen(false); onClose(); }} />
                   <div className="notification-settings-sheet__content">
                     {notificationWarning === "notifications" && (
@@ -1481,19 +1504,6 @@ export function SyncSheet({
             <span>{t("Sync preview")}</span>
             {t("Add Supabase keys from")} <code>{t(".env.example")}</code>  {t("to enable private account sync.")} </div>
         )}
-        {user && <section className="account-project-support" aria-label={t("Support Hecate")}>
-          <strong>{t("Enjoying Hecate?")}</strong>
-          <p>{t("If Hecate adds a little discovery to your day, consider buying me a coffee to support its development.")}</p>
-          <div className="account-project-support__actions">
-            <button
-              type="button"
-              onClick={() => void openCoffeeSupport()}
-            >
-              <CoffeeIcon size={18} />
-              {t("Buy me a coffee")} </button>
-            <button type="button" className="account-feedback-button" data-testid="profile-feedback" onClick={onFeedbackOpen}>{t("Share feedback")}</button>
-          </div>
-        </section>}
         {!user && (
           <details className="sign-in-options">
             <summary data-testid="guest-options">
@@ -1506,17 +1516,12 @@ export function SyncSheet({
               <button type="button" className="account-settings-link" data-testid="profile-leaderboard-open" onClick={onLeaderboardOpen}>
                 <span className="account-settings-link__mark" aria-hidden="true"><LeaderboardIcon size={18} /></span>
                 <span><strong>{t("Leaderboard")}</strong></span>
-                <ChevronIcon size={16} />
+                <ExternalLinkIcon size={17} strokeWidth={2} />
               </button>
             )}
           </details>
         )}
-        {user && tourButton}
-        <nav className="account-legal-links" aria-label={t("Legal and support")}>
-          <a href="/privacy-policy.html">{t("Privacy Policy")}</a>
-          <span aria-hidden="true">·</span>
-          <a href="/support.html">{t("Support")}</a>
-        </nav>
+        {!user && legalLinks}
       </section>
     </SheetDialog>
   );

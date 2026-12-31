@@ -39,6 +39,7 @@ export function SheetDialog({ className, labelledBy, describedBy, onDismiss, chi
 }
 
 type HeaderProps = {
+  disabled?: boolean;
   id: string;
   title: string;
   eyebrow: string;
@@ -49,11 +50,11 @@ type HeaderProps = {
   testId: string;
 };
 
-export function SheetHeader({ id, title, eyebrow, backLabel, closeLabel, onBack, onClose, testId }: HeaderProps) {
+export function SheetHeader({ disabled, id, title, eyebrow, backLabel, closeLabel, onBack, onClose, testId }: HeaderProps) {
   return <>
-    <button type="button" className="icon-button walking-stats-back" data-swipe-back data-testid={testId + "-back"}
+    <button type="button" disabled={disabled} className="icon-button walking-stats-back" data-swipe-back data-testid={testId + "-back"}
       aria-label={backLabel} onClick={onBack}><ArrowLeftIcon /></button>
-    <button type="button" className="icon-button sheet__close" data-testid={testId + "-close"}
+    <button type="button" disabled={disabled} className="icon-button sheet__close" data-testid={testId + "-close"}
       aria-label={closeLabel} onClick={onClose}><XIcon /></button>
     <div className="eyebrow">{eyebrow}</div>
     <h2 id={id}>{title}</h2>

@@ -757,7 +757,7 @@ export function ExplorationRoutePlanner({
           </div>
           <p className="exploration-route-budget-label" id="route-mode-label">{t("Travel by")}</p>
           <div
-            className="exploration-route-budgets"
+            className="segmented-control exploration-route-budgets"
             role="group"
             aria-labelledby="route-mode-label"
           >
@@ -784,7 +784,7 @@ export function ExplorationRoutePlanner({
             id="exploration-budget-label"
           >{t("Have extra time? Go further, discover more.{{value0}}", { value0: " " })}</p>
           <div
-            className="exploration-route-budgets exploration-route-budgets--time"
+            className="segmented-control exploration-route-budgets exploration-route-budgets--time"
             role="group"
             aria-labelledby="exploration-budget-label"
           >

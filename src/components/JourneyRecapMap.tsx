@@ -11,7 +11,7 @@ import { createJourneyShareImage } from "../journeyShareImage";
 import { saveMapImage } from "../mapImageExport";
 import { prepareRouteGeometry, routePositionAtDistance } from "../routeGeometry";
 import type { Coordinate, DiscoveryCell } from "../types";
-import { DiscoveryMap } from "./DiscoveryMap";
+import { DiscoveryMap, revealJourney } from "./DiscoveryMap";
 import { MapHighlightLegend } from "./MapHighlightLegend";
 
 type Props = {
@@ -88,27 +88,30 @@ export function JourneyRecapMap({ firstStreet, reward, route, points, cells, new
   }
 
   return <>
-    <div className="exploration-recap__map">
+    <div className="exploration-recap__map" data-short={travelledKm < 0.02}>
       <DiscoveryMap reward={reward} navigationFollowing={false} mode="discover" points={points} cells={cells}
         highlightedPoints={route.points} highlightedNewGroundSegments={route.newGroundSegments}
-        onZoomChange={ignoreZoom} mapRef={mapRef} onReady={() => setReady(true)}
+        onZoomChange={ignoreZoom} mapRef={mapRef} onReady={() => {
+          if (mapRef.current && travelledKm > 0) revealJourney(mapRef.current);
+          setReady(true);
+        }}
         initialBounds={[[route.bounds.west, route.bounds.south], [route.bounds.east, route.bounds.north]]} />
+      <div className="recap-tools">
+        {travelledKm > 0 && <button type="button" aria-label={t("Replay journey")} aria-pressed={playing} data-testid="recap-replay"
+          disabled={!ready} onClick={() => setPlaying(!playing)}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={mdiReplay} /></svg>
+        </button>}
+        <button type="button" aria-label={native ? t("Share journey") : t("Save image")} data-testid="recap-export"
+          aria-busy={saving} disabled={saving} onClick={() => void share()}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={native ? mdiShareVariantOutline : mdiDownload} /></svg>
+        </button>
+      </div>
     </div>
+    <MapHighlightLegend reward={reward} points={route.points} newGroundSegments={route.newGroundSegments} />
     {firstStreet && <button className="first-street-focus" type="button" data-testid="first-street-focus" disabled={!ready}
       onClick={() => mapRef.current?.easeTo({ center: firstStreet, zoom: 17, duration: 450 })}>
       <span aria-hidden="true">✦</span> {t("Your first discovery")}
     </button>}
-    <div className="recap-tools">
-      <MapHighlightLegend reward={reward} points={route.points} newGroundSegments={route.newGroundSegments} />
-      {travelledKm > 0 && <button type="button" aria-label={t("Replay journey")} aria-pressed={playing} data-testid="recap-replay"
-        disabled={!ready} onClick={() => setPlaying(!playing)}>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={mdiReplay} /></svg>
-      </button>}
-      <button type="button" aria-label={native ? t("Share journey") : t("Save image")} data-testid="recap-export"
-        aria-busy={saving} disabled={saving} onClick={() => void share()}>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={native ? mdiShareVariantOutline : mdiDownload} /></svg>
-      </button>
-    </div>
     {error && <p role="alert">{error}</p>}
   </>;
 }

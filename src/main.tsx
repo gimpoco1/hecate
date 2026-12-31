@@ -15,6 +15,12 @@ import { preloadMapStyle } from "./mapStyle";
 
 initializeAppearance();
 
+// Modal focus and emulated hover can persist after a touch on iOS.
+document.addEventListener("pointerdown", event => {
+  document.documentElement.toggleAttribute("data-touch", event.pointerType === "touch");
+}, true);
+document.addEventListener("keydown", () => document.documentElement.removeAttribute("data-touch"), true);
+
 const nativePlatform = Capacitor.isNativePlatform();
 document.documentElement.dataset.platform = Capacitor.getPlatform();
 const redirectingBrowser = shouldRedirectBrowserToLeaderboard(

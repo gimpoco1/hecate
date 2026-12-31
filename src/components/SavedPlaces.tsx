@@ -174,7 +174,7 @@ export function SavedPlacesSheet({
   return (
     <SheetDialog className="sheet-backdrop" labelledBy="saved-places-title" onDismiss={onBack}>
       <section
-        className="sheet saved-places-sheet"
+        className="sheet profile-collection-sheet saved-places-sheet"
         onClick={(event) => event.stopPropagation()}
       >
         <SheetHeader id="saved-places-title" testId="saved-places" title={t("Saved places")} eyebrow={t("Your collection")}

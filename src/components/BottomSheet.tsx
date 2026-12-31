@@ -50,7 +50,7 @@ export function BottomSheet({ detent, onChange, controls, native, className, hea
       actions.toggleAttribute("data-obscured", available < 170);
     };
     const measure = (): void => {
-      columnHeight = Array.from(actions.children).reduce((sum, button) => sum + button.clientHeight + 8, 0) - 8;
+      columnHeight = Array.from(actions.querySelectorAll("button")).reduce((sum, button) => sum + button.clientHeight + 8, 0) - 8;
       const collapsed = parseFloat(getComputedStyle(card).minHeight);
       const full = card.offsetHeight;
       const half = Math.max(collapsed, Math.min(full - 48, Math.max(collapsed + 72, window.innerHeight * 0.56)));

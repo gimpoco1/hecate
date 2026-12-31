@@ -1,12 +1,13 @@
+import { JourneyInvitation } from "./JourneyInvitation";
 import { SheetDialog, SheetHeader } from "./SheetDialog";
 import { formatDistance } from "../distanceFormat";
-import { JourneyWeekOverview, renderJourneyTotals } from "./JourneyWeekOverview";
+import { JourneyOverview } from "./JourneyOverview";
 import { useState } from "react";
 import { exportJourneyGpx } from "../gpxExport";
 import { errorDiagnostic } from "../diagnostics";
 import { mdiDownload } from "@mdi/js";
 import { formatElapsedDuration } from "../durationFormat";
-import { journeyWeekStart, shiftJourneyDay, type JourneyHistoryFilters, type JourneyHistoryEntry } from "../journeyHistory";
+import { journeyPeriod, shiftJourneyDay, type JourneyHistoryFilters, type JourneyHistoryEntry } from "../journeyHistory";
 import { currentLanguage, t, useAppTranslation } from "../i18n";
 import type { DiscoveryJourneyRoute } from "../geo";
 import { ChevronIcon, RouteIcon } from "./Icons";
@@ -39,21 +40,22 @@ export function JourneyHistory({ backLabel, journeys, loading, filters, onFilter
       setExportingJourney(null);
     }
   };
-  const { weekStart, selectedDay } = filters;
-  const weekEnd = shiftJourneyDay(weekStart, 7);
-  const weekJourneys = journeys.filter(journey => journey.finishedAt >= weekStart && journey.finishedAt < weekEnd);
-  const visibleJourneys = weekJourneys.filter(journey => selectedDay === null || (journey.finishedAt >= selectedDay && journey.finishedAt < shiftJourneyDay(selectedDay, 1)))
+  const { selectedDay } = filters;
+  const interval = journeyPeriod(filters);
+  const periodJourneys = journeys.filter(journey => journey.finishedAt >= interval.start && journey.finishedAt < interval.end);
+  const visibleJourneys = periodJourneys.filter(journey => selectedDay === null ||
+    (journey.finishedAt >= selectedDay && journey.finishedAt < shiftJourneyDay(selectedDay, 1)))
     .sort((first, second) => second.startedAt - first.startedAt);
   return <SheetDialog className="sheet-backdrop" labelledBy="journey-history-title" onDismiss={onBack}>
     <section className="sheet profile-collection-sheet journey-history-sheet" onClick={event => event.stopPropagation()}>
       <SheetHeader id="journey-history-title" testId="history" title={t("Journey history")} eyebrow={t("Your map")}
         backLabel={backLabel} closeLabel={t("Close")} onBack={onBack} onClose={onClose} />
-      <JourneyWeekOverview renderTotals={renderJourneyTotals} journeys={journeys} weekStart={weekStart} selectedDay={selectedDay}
-        onClearSelection={() => onFiltersChange({ weekStart, selectedDay: null })}
-        onDateSelect={day => onFiltersChange({ weekStart: journeyWeekStart(day), selectedDay: day })}
-        onWeekChange={week => onFiltersChange({ weekStart: week, selectedDay: null })}
-        onDaySelect={day => onFiltersChange({ weekStart: journeyWeekStart(day), selectedDay: selectedDay === day ? null : day })} />
-      {!loading && weekJourneys.length > 0 && visibleJourneys.length === 0 && <p className="journey-history-empty" role="status">{t(selectedDay === null ? "No journeys this week." : "No journeys on this day.")}</p>}
+      {!loading && journeys.length === 0 && <JourneyInvitation last={null} />}
+      {journeys.length > 0 && <JourneyOverview interval={interval} filters={filters} onFiltersChange={onFiltersChange}
+        earliest={journeys.reduce((date, journey) => Math.min(date, journey.finishedAt), Date.now())}
+        journeys={periodJourneys} visibleJourneys={visibleJourneys} />}
+      {!loading && periodJourneys.length > 0 && visibleJourneys.length === 0 &&
+        <p className="journey-history-empty" role="status">{t("No journeys on this day.")}</p>}
       {loading && journeys.length === 0 && <p className="journey-history-empty" role="status">{t("Loading journeys…")}</p>}
       <div className="journey-history-list" aria-busy={loading}>
         {visibleJourneys.map(journey => <article className="collection-card journey-history-entry" key={journey.journeyId} data-testid="journey-history-entry">

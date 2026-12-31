@@ -1,3 +1,4 @@
+import { JourneyInvitation } from "./JourneyInvitation";
 import { SheetDialog, SheetHeader } from "./SheetDialog";
 import { t, useAppTranslation, currentLanguage } from "../i18n";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -15,13 +16,13 @@ import {
 } from "@mdi/js";
 import {
   currentWorldMilestone,
+  worldLevelLabel,
   nextWorldMilestone,
   WORLD_MILESTONE_TIERS,
   worldMilestoneProgress,
   type WorldMilestoneTier,
 } from "../badges";
 import { ChevronIcon } from "./Icons";
-import { MonthlyDiscovery } from "./MonthlyDiscovery";
 import { formatDistance } from "../distanceFormat";
 import { discoveryRecords, type JourneyHistoryEntry } from "../journeyHistory";
 import type { WalkingStats } from "../walkingStats";
@@ -163,7 +164,6 @@ export function WalkingStatsOverview({
   useAppTranslation();
   const current = currentWorldMilestone(travelledKm);
   const next = nextWorldMilestone(travelledKm);
-  const level = WORLD_MILESTONE_TIERS.findIndex(({ id }) => id === current.id) + 1;
   const remainingKm = next ? Math.max(0, next.thresholdKm - travelledKm) : 0;
   const progress = worldMilestoneProgress(travelledKm);
   const headerRef = useRef<HTMLDivElement>(null);
@@ -173,7 +173,7 @@ export function WalkingStatsOverview({
   const [heroFits, setHeroFits] = useState(false);
   const discoveryLabel = t("New ground");
   const discoveryValue = formatWalkingStatDistance(discoveryDistance);
-  const levelLabel = t("Lv. {{value0}}", { value0: level });
+  const levelLabel = worldLevelLabel(current);
 
   useLayoutEffect(() => {
     const header = headerRef.current;
@@ -212,7 +212,7 @@ export function WalkingStatsOverview({
           </span>
           <span>
             <span>
-              <small>{levelLabel}</small>
+              <small className="world-level">{levelLabel}</small>
               <strong ref={titleRef}>{current.title}</strong>
             </span>
             <small>
@@ -328,19 +328,20 @@ export function GlobalMilestonesSheet({
       >
         <SheetHeader id="walking-stats-title" testId="stats" title={t("Walking stats")} eyebrow={t("Your activity")}
           backLabel={backLabel} closeLabel={t("Close walking stats")} onBack={onBack} onClose={onClose} />
-        <WalkingStatsOverview
-          discoveryDistance={discoveryDistance}
-          travelledKm={travelledKm}
-          walkingStats={walkingStats}
-          discoveredCityCount={discoveredCityCount}
-        />
-        {journeys.length > 0 && <MonthlyDiscovery journeys={journeys} />}
-        <WalkingPersonalBests
-          onRecap={onRecap}
-          journeys={journeys}
-          walkingStats={walkingStats}
-          headingId="walking-stats-personal-bests-title"
-        />
+        {walkingStats.walkCount === 0 && journeys.length === 0 ? <JourneyInvitation last={null} /> : <>
+          <WalkingStatsOverview
+            discoveryDistance={discoveryDistance}
+            travelledKm={travelledKm}
+            walkingStats={walkingStats}
+            discoveredCityCount={discoveredCityCount}
+          />
+          <WalkingPersonalBests
+            onRecap={onRecap}
+            journeys={journeys}
+            walkingStats={walkingStats}
+            headingId="walking-stats-personal-bests-title"
+          />
+        </>}
         <WorldMilestones travelledKm={travelledKm} />
       </section>
     </SheetDialog>

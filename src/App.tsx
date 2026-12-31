@@ -11,9 +11,8 @@ import { AnimatePresence } from "motion/react";
 import { OnboardingTour } from "./components/OnboardingTour";
 import { useOnboardingTour } from "./onboardingTour";
 import { loadMapRewards, saveMapRewards, unlockMapRewards, type RewardState, type MapReward } from "./goalRewards";
-import { WeeklyJourneyActivity } from "./components/WeeklyJourneyActivity";
 import { createJourneyRecapRoute, recordedJourneyPoints, recapRouteFromJourney, type JourneyRecapRoute } from "./journeyRecap";
-import { discoveryRecords, journeyWeekStart, type JourneyHistoryEntry, type JourneyHistoryFilters } from "./journeyHistory";
+import { discoveryRecords, type JourneyHistoryEntry, type JourneyHistoryFilters } from "./journeyHistory";
 import { formatElapsedDuration } from "./durationFormat";
 import { JourneyHistory } from "./components/JourneyHistory";
 import { JourneyRecapMap } from "./components/JourneyRecapMap";
@@ -217,6 +216,7 @@ import {
   type ActivityNotificationCategory,
   type ActivityNotificationPreferences,
 } from "./activityNotifications";
+import { JourneyInvitation } from "./components/JourneyInvitation";
 import { BottomSheet } from "./components/BottomSheet";
 import type { Detent } from "./journeyUi";
 import {
@@ -379,7 +379,7 @@ function formatDiscoveryPercentage(
 ) {
   if (loading) return "…";
   if (percentage === null) return "—";
-  if (percentage > 0 && percentage < 0.1) return "<0.1%";
+  if (percentage > 0 && percentage < 0.1) return "<" + formatNumber(0.1, 1) + "%";
   if (percentage < 10) return `${formatNumber(percentage, 1)}%`;
   return `${Math.round(percentage)}%`;
 }
@@ -506,13 +506,35 @@ export function saveCachedDiscoveryProgress(
   }
 }
 
+function WeeklyMetric({ label, current, previous, format }: {
+  label: string;
+  current: number;
+  previous: number;
+  format: (value: number) => string;
+}) {
+  const scale = Math.max(current, previous);
+  return (
+    <div className="weekly-metric">
+      <span>{label}</span>
+      <strong>{format(current)}</strong>
+      <div className="weekly-metric__track" aria-hidden="true">
+        {scale > 0 && <span style={{ width: `${100 * current / scale}%` }} />}
+        {previous > 0 && previous < current && <i style={{ left: `${100 * previous / scale}%` }} />}
+      </div>
+      <small>{t("Last week")} <span>{format(previous)}</span></small>
+    </div>
+  );
+}
+
 type JourneyDetailsProps = {
+  returnHighlight: "history" | "stats" | null;
+  onHighlightEnd: () => void;
+  historyLoaded: boolean;
   healthSource: string | null;
   activeStartedAt: number | null;
   healthVisible: boolean;
   journeys: JourneyHistoryEntry[];
-  onJourneyDayOpen: (day: number) => void;
-  accountUserId: string;
+  onHistoryOpen: () => void;
   expanded: boolean;
   todayDiscoveryDistance: number;
   todayTravelledDistance: number;
@@ -527,12 +549,14 @@ type JourneyDetailsProps = {
 };
 
 const JourneyDetails = memo(function JourneyDetails({
+  returnHighlight,
+  onHighlightEnd,
+  historyLoaded,
   healthSource,
   activeStartedAt,
   healthVisible,
   journeys,
-  onJourneyDayOpen,
-  accountUserId,
+  onHistoryOpen,
   expanded,
   todayDiscoveryDistance,
   todayTravelledDistance,
@@ -546,6 +570,23 @@ const JourneyDetails = memo(function JourneyDetails({
   onWalkingStatsOpen,
 }: JourneyDetailsProps) {
   useAppTranslation();
+  const last = journeys[0];
+  const idleToday = historyLoaded && activeStartedAt === null && !todayTravelledDistance && !todayActiveTimeMs;
+  const sectionHeading = (id: "stats" | "history", title: string, onOpen: () => void) => (
+    <div className="journey-global-stats__heading">
+      <h3 id={`drawer-${id}-title`}>{title}</h3>
+      <button
+        type="button"
+        data-testid={`drawer-${id}`}
+        data-return-highlight={returnHighlight === id}
+        onAnimationEnd={onHighlightEnd}
+        aria-label={`${t("View all")} · ${title}`}
+        onClick={onOpen}
+      >
+        {t("View all")} <ChevronIcon size={14} strokeWidth={2.3} />
+      </button>
+    </div>
+  );
   return (
     <div
       className="journey-overview"
@@ -560,100 +601,60 @@ const JourneyDetails = memo(function JourneyDetails({
       )}
       <section
         className="journey-global-stats"
-        aria-labelledby="journey-global-stats-title"
+        aria-labelledby="drawer-stats-title"
       >
-        <div className="journey-global-stats__heading">
-          <h3 id="journey-global-stats-title">{t("Journey stats")}</h3>
-          <button
-            type="button"
-            data-testid="drawer-stats"
-            aria-label={t("Open full walking stats")}
-            onClick={onWalkingStatsOpen}
-          >
-            {t("View all")} <ChevronIcon size={14} strokeWidth={2.3} />
-          </button>
-        </div>
+        {sectionHeading("stats", t("Journey stats"), onWalkingStatsOpen)}
+        {idleToday && <JourneyInvitation last={last ?? null} />}
         <dl>
-          <div>
-            <dt>{t("New ground today")}</dt>
-            <dd>{formatDistance(todayDiscoveryDistance)}</dd>
-          </div>
-          <div>
-            <dt>{t("Travelled today")}</dt>
-            <dd>{formatDistance(todayTravelledDistance)}</dd>
-          </div>
-          <div>
-            <dt>{t("Time active today")}</dt>
-            <dd>{formatElapsedDuration(todayActiveTimeMs)}</dd>
-          </div>
+          {!idleToday && <>
+            <div>
+              <dt>{t("New ground today")}</dt>
+              <dd>{formatDistance(todayDiscoveryDistance)}</dd>
+            </div>
+            <div>
+              <dt>{t("Travelled today")}</dt>
+              <dd>{formatDistance(todayTravelledDistance)}</dd>
+            </div>
+            <div>
+              <dt>{t("Time active today")}</dt>
+              <dd>{formatElapsedDuration(todayActiveTimeMs)}</dd>
+            </div>
+          </>}
           {healthSource && <DailySteps visible={expanded && healthVisible} />}
-          <div>
+          {(!idleToday || currentStreakDays > 0) && <div>
             <dt>{t("Current streak")}</dt>
             <dd>{formatStreakDays(currentStreakDays)}</dd>
-          </div>
-          <div>
-            <dt>{t("New ground this week")}</dt>
-            <dd>
-              <span>{formatDistance(weekDiscoveryDistance)}</span>
-              <small
-                className={weekDeltaClassName(weekDiscoveryDeltaDistance)}
-              >
-                {formatWeekDistanceDelta(weekDiscoveryDeltaDistance)}
-              </small>
-            </dd>
-          </div>
-          <div>
-            <dt>{t("Time active this week")}</dt>
-            <dd>
-              <span>{formatElapsedDuration(weekActiveTimeMs)}</span>
-              <small
-                className={weekDeltaClassName(
-                  weekActiveDeltaTimeMs,
-                  30_000,
-                )}
-              >
-                {formatWeekTimeDelta(weekActiveDeltaTimeMs)}
-              </small>
-            </dd>
-          </div>
+          </div>}
         </dl>
-        <WeeklyJourneyActivity key={accountUserId} journeys={journeys} onDaySelect={onJourneyDayOpen} />
       </section>
-      {cityProgress && <CityMilestones progress={cityProgress} />}
+      {(last || !idleToday || weekActiveTimeMs > 0 || weekDiscoveryDistance > 0) && (
+        <section className="journey-global-stats" aria-labelledby="drawer-history-title">
+          {sectionHeading("history", t("Journey history"), onHistoryOpen)}
+          <div className="journey-weekly">
+            <h4>{t("This week")}</h4>
+            <WeeklyMetric label={t("New ground")} format={formatDistance}
+              current={weekDiscoveryDistance} previous={weekDiscoveryDistance - weekDiscoveryDeltaDistance} />
+            <WeeklyMetric label={t("Active time")} format={formatElapsedDuration}
+              current={weekActiveTimeMs} previous={weekActiveTimeMs - weekActiveDeltaTimeMs} />
+          </div>
+        </section>
+      )}
+      {(!idleToday || last) && cityProgress && <CityMilestones progress={cityProgress} />}
     </div>
   );
 });
 
-function formatJourneyPeriod(startedAt: number, finishedAt: number): string {
+function formatJourneyTimeRange(startedAt: number, finishedAt: number): string {
   const start = new Date(startedAt);
   const end = new Date(finishedAt);
   const date = new Intl.DateTimeFormat(currentLanguage(), { day: "numeric", month: "short", year: "numeric" });
   const time = new Intl.DateTimeFormat(currentLanguage(), { hour: "numeric", minute: "2-digit" });
   const endDate = date.format(start) === date.format(end) ? "" : `${date.format(end)} `;
-  return `${date.format(start)} · ${time.format(start)} – ${endDate}${time.format(end)}`;
+  return `${time.format(start)} – ${endDate}${time.format(end)}`;
 }
 
 function formatStreakDays(days: number) {
   return t("day", { count: days });
-}
-
-function formatWeekDistanceDelta(deltaKm: number) {
-  if (Math.abs(deltaKm) < 0.0005) return t("No change vs last week");
-  const sign = deltaKm > 0 ? "+" : "-";
-  return t("{{value0}}{{value1}} vs last week", { value0: sign, value1: formatDistance(Math.abs(deltaKm)) });
-}
-
-function formatWeekTimeDelta(deltaMs: number) {
-  if (Math.abs(deltaMs) < 30_000) return t("No change vs last week");
-  const sign = deltaMs > 0 ? "+" : "-";
-  return t("{{value0}}{{value1}} vs last week", { value0: sign, value1: formatElapsedDuration(Math.abs(deltaMs)) });
-}
-
-function weekDeltaClassName(delta: number, deadZone = 0.0005) {
-  if (Math.abs(delta) < deadZone) return "journey-global-stats__delta";
-  return delta > 0
-    ? "journey-global-stats__delta journey-global-stats__delta--up"
-    : "journey-global-stats__delta journey-global-stats__delta--down";
 }
 
 type JourneyCounterDisplay = {
@@ -746,7 +747,7 @@ type JourneyCounterValueProps = {
 function JourneyCounterValue({ display }: JourneyCounterValueProps) {
   useAppTranslation();
   return (
-    <strong className="active-journey-value" aria-label={display.label}>
+    <strong className="active-journey-value" data-long={display.places.length >= 4} aria-label={display.label}>
       <span aria-hidden="true">{display.prefix}</span>
       <Counter
         value={display.value}
@@ -925,7 +926,7 @@ export default function App() {
   }, [feedbackOpen, authReady, accountUserId]);
   const [globalMilestonesOpen, setGlobalMilestonesOpen] = useState(false);
   const [journeyPanelOrigin, setJourneyPanelOrigin] = useState<"drawer" | "profile">("profile");
-  const [profileReturnHighlight, setProfileReturnHighlight] = useState<"history" | "stats" | null>(null);
+  const [drawerReturnHighlight, setDrawerReturnHighlight] = useState<"history" | "stats" | null>(null);
   const [savedPlacesOpen, setSavedPlacesOpen] = useState(false);
   const [citiesOpen, setCitiesOpen] = useState(false);
   const [keepsake, setKeepsake] = useState<{ city: CityBoundary; cells: DiscoveryCell[]; map: MapLibreMap; discoveredKm: number; percentage: number } | null>(null);
@@ -1072,7 +1073,7 @@ export default function App() {
     const actions = mapActionsRef.current;
     if (!routePlannerOpen || !topbar || !actions) return;
     const measure = (): void => {
-      const buttons = Array.from(actions.children);
+      const buttons = Array.from(actions.querySelectorAll("button"));
       const columnHeight =
         buttons.reduce(
           (height, button) => height + button.getBoundingClientRect().height,
@@ -1134,7 +1135,7 @@ export default function App() {
   const [historyEntries, setHistoryEntries] = useState<JourneyHistoryEntry[]>([]);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [journeyHistoryOpen, setJourneyHistoryOpen] = useState(false);
-  const [journeyHistoryFilters, setJourneyHistoryFilters] = useState<JourneyHistoryFilters>(() => ({ weekStart: journeyWeekStart(Date.now()), selectedDay: null }));
+  const [journeyHistoryFilters, setJourneyHistoryFilters] = useState<JourneyHistoryFilters>(() => ({ period: "week", anchor: Date.now(), selectedDay: null }));
   const [explorationSummary, setExplorationSummary] =
     useState<ExplorationSummary | null>(null);
   const recapDiscoveryPoints = useMemo(() => explorationSummary
@@ -1175,10 +1176,11 @@ export default function App() {
   const lastPointRef = useRef<Coordinate | undefined>(undefined);
   const activeWalkRef = useRef<ActiveWalk | null>(null);
   const journeyHistory = useMemo(() => historyEntries.filter(journey => journey.points.length >= 2 && journey.journeyId !== activeWalkRef.current?.id).sort((a, b) => b.startedAt - a.startedAt), [historyEntries, tracking]);
-  const firstStreet = useMemo(() => {
+  const recapRecord = useMemo(() => {
     if (!explorationSummary) return null;
-    const { first } = discoveryRecords(journeyHistory);
-    return first?.journeyId === explorationSummary.walkId ? first.newGroundSegments[0][0] : null;
+    const { first, mostNewGround } = discoveryRecords(journeyHistory);
+    if (first?.journeyId === explorationSummary.walkId) return { first: first.newGroundSegments[0][0] };
+    return mostNewGround?.journeyId === explorationSummary.walkId ? { first: null } : null;
   }, [journeyHistory, explorationSummary]);
   const journeyActivityQueueRef = useRef<Promise<void>>(Promise.resolve());
   const lastJourneyActivityUpdateRef = useRef(0);
@@ -2606,7 +2608,7 @@ export default function App() {
     setJourneyHistoryOpen(false);
     setHistoryEntries([]);
     setHistoryLoaded(false);
-    setJourneyHistoryFilters({ weekStart: journeyWeekStart(Date.now()), selectedDay: null });
+    setJourneyHistoryFilters({ period: "week", anchor: Date.now(), selectedDay: null });
     initialMapFocusUserRef.current = null;
     setDiscoveryLoading(Boolean(accountUserId));
     if (discoveryUiRefreshTimerRef.current !== null)
@@ -5039,7 +5041,7 @@ export default function App() {
   }
 
   const closeProfileDialog = () => {
-    setProfileReturnHighlight(null);
+    setDrawerReturnHighlight(null);
     setJourneyHistoryOpen(false);
     if (!accountUserId) setFeedbackOpen(false);
     setGlobalMilestonesOpen(false);
@@ -5696,46 +5698,75 @@ export default function App() {
         className={`map-actions${globeView ? " map-actions--globe" : ""}${routePlannerOpen ? " map-actions--route-planner" : ""}${routePlannerOpen && compactMapActions ? " map-actions--compact" : ""}`}
         aria-label={t("Map controls")}
       >
-        {!globeView && <button
-          type="button"
-          className={routePlannerOpen ? "active" : ""}
-          data-testid="route-planner-open"
-          aria-label={t("Plan a discovery route")}
-          aria-pressed={routePlannerOpen}
-          onClick={() => {
-            selectionHaptic();
-            if (simulationRouteRef.current) clearRouteDestination();
-            if (routePlannerOpen) clearPlannedRoute();
-            else {
-              setRoutePlannerOpen(true);
-            }
-            setFavoritePlacementActive(false);
-            setFavoriteDraft(null);
-            setHighlightedRoutePoints([]);
-            setHighlightedNewGroundSegments([]);
-            setSelectedFavoritePlaceId(null);
-            suspendFollowCamera();
-            collapseJourneySheet();
-          }}
-        >
-          <RouteIcon size={21} />
-        </button>}
-        {accountUserId && !globeView && !routePlannerOpen && !simulationRoute && (
+        {!globeView && <div className="map-action-group">
           <button
             type="button"
-            data-testid="save-place-control"
-            className={favoritePlacementActive ? "active" : ""}
-            aria-pressed={favoritePlacementActive}
-            aria-label={favoritePlacementActive ? t("Cancel adding a saved place") : t("Save a place")}
+            className={routePlannerOpen ? "active" : ""}
+            data-testid="route-planner-open"
+            aria-label={t("Plan a discovery route")}
+            aria-pressed={routePlannerOpen}
             onClick={() => {
               selectionHaptic();
-              setFavoritePlacementActive(!favoritePlacementActive);
+              if (simulationRouteRef.current) clearRouteDestination();
+              if (routePlannerOpen) clearPlannedRoute();
+              else {
+                setRoutePlannerOpen(true);
+              }
+              setFavoritePlacementActive(false);
+              setFavoriteDraft(null);
+              setHighlightedRoutePoints([]);
+              setHighlightedNewGroundSegments([]);
+              setSelectedFavoritePlaceId(null);
+              suspendFollowCamera();
               collapseJourneySheet();
             }}
           >
-            <SaveIcon size={21} />
+            <RouteIcon size={21} />
           </button>
-        )}
+          {accountUserId && !globeView && !routePlannerOpen && !simulationRoute && (
+            <button
+              type="button"
+              data-testid="save-place-control"
+              className={favoritePlacementActive ? "active" : ""}
+              aria-pressed={favoritePlacementActive}
+              aria-label={favoritePlacementActive ? t("Cancel adding a saved place") : t("Save a place")}
+              onClick={() => {
+                selectionHaptic();
+                setFavoritePlacementActive(!favoritePlacementActive);
+                collapseJourneySheet();
+              }}
+            >
+              <SaveIcon size={21} />
+            </button>
+          )}
+        </div>}
+        {!globeView && <div className="map-action-group">
+          {!routePlannerOpen && (
+            <button
+              type="button"
+              data-testid="map-fog"
+              className={mode === "map" ? "fog-control--off active" : ""}
+              aria-label={fogAction}
+              title={fogAction}
+              onClick={() => {
+                selectionHaptic();
+                setMode(mode === "discover" ? "map" : "discover");
+              }}
+            >
+              <FogIcon size={22} struck={mode === "map"} />
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="map-perspective"
+            className={perspectiveView ? "active" : ""}
+            aria-label={t("3D view")}
+            aria-pressed={perspectiveView}
+            onClick={toggleMapPerspective}
+          >
+            <ViewDimensionIcon size={22} dimension="3d" />
+          </button>
+        </div>}
         <button
           className={`location-control${locationControlCentered && mapOrientation === "heading-up" ? " active" : ""}${
             passiveLocationStatus === "requesting" && tracking !== "tracking"
@@ -5752,34 +5783,6 @@ export default function App() {
           {locationControlCentered ? <CompassIcon size={21} /> : <LocateIcon size={21} />}
           {globeView && <span>{passiveLocationStatus === "requesting" ? t("Finding your location") : locationControlLabel}</span>}
         </button>
-        {!globeView && !routePlannerOpen && (
-          <button
-            type="button"
-            data-testid="map-fog"
-            className={mode === "map" ? "fog-control--off active" : ""}
-            aria-label={fogAction}
-            title={fogAction}
-            onClick={() => {
-              selectionHaptic();
-              setMode(mode === "discover" ? "map" : "discover");
-            }}
-          >
-            {mode === "map" && fogAction}
-            <FogIcon size={22} struck={mode === "map"} />
-          </button>
-        )}
-        {!globeView && (
-          <button
-            type="button"
-            data-testid="map-perspective"
-            className={perspectiveView ? "active" : ""}
-            aria-label={t("3D view")}
-            aria-pressed={perspectiveView}
-            onClick={toggleMapPerspective}
-          >
-            <ViewDimensionIcon size={22} dimension="3d" />
-          </button>
-        )}
       </nav>
 
       {mapSheet === "finish" && tracking === "tracking" && (
@@ -5855,18 +5858,19 @@ export default function App() {
                     aria-label={t("Current walk progress")}
                   >
                     <div>
-                      <JourneyCounterValue display={displayedDistanceCounter} />
-                      <span>{t("Travelled")}</span>
-                    </div>
-                    <div>
                       <JourneyCounterValue
                         display={displayedNewGroundCounter}
                       />
-                      <span>{t("New ground")}</span>
+                      <span>{t("New ground short")}</span>
+                    </div>
+                    <div>
+                      <JourneyCounterValue display={displayedDistanceCounter} />
+                      <span>{t("Distance")}</span>
                     </div>
                     <div>
                       <strong
                         className="active-journey-value"
+                        data-long={displayedTimeCounter.text.length > 5}
                         aria-label={displayedTimeCounter.label}
                       >
                         {displayedTimeCounter.text}
@@ -5935,16 +5939,17 @@ export default function App() {
         >
           {navigationGuidance}
           <JourneyDetails
+            returnHighlight={drawerReturnHighlight}
+            onHighlightEnd={() => setDrawerReturnHighlight(null)}
+            historyLoaded={historyLoaded}
             healthSource={healthPreference?.enabled ? healthPreference.source : null}
             activeStartedAt={showActiveJourneyMetrics && activeWalkRef.current ? activeWalkRef.current.startedAt : null}
             healthVisible={healthVisible}
             journeys={journeyHistory}
-            onJourneyDayOpen={day => {
+            onHistoryOpen={() => {
               setJourneyPanelOrigin("drawer");
-              setJourneyHistoryFilters({ weekStart: journeyWeekStart(day), selectedDay: day });
               setJourneyHistoryOpen(true);
             }}
-            accountUserId={accountUserId}
             expanded={citiesExpanded}
             todayDiscoveryDistance={discoveryProgress.todayDiscoveryDistance}
             todayTravelledDistance={discoveryProgress.todayTravelledDistance}
@@ -5985,8 +5990,6 @@ export default function App() {
         }}
         onSelectMapReward={selectMapReward}
         onViewMapReward={viewMapReward}
-        returnHighlight={profileReturnHighlight}
-        onReturnHighlightEnd={() => setProfileReturnHighlight(null)}
         initialAuthIntent={syncInitialIntent}
         onClose={closeProfileDialog}
         onLeaderboardOpen={() => openLeaderboard(accountUserId ? { view: "board", cityName: null } : { view: "ranking" })}
@@ -6001,6 +6004,8 @@ export default function App() {
         reminderMotionAllowed={reminderMotionAllowed}
         notificationPermissionReady={notificationPermissionReady}
         keyboardInset={keyboardInset}
+        journeyCount={discoveryProgress.walkingStats.walkCount}
+        discoveryDistance={discoveryProgress.discoveryDistance}
         travelledDistance={discoveryProgress.travelledDistance}
         discoveredCityCount={cityProgresses.length}
         earnedAchievementCount={earnedAchievementIds.length}
@@ -6056,7 +6061,7 @@ export default function App() {
         discoveredCityCount={cityProgresses.length}
         backLabel={journeyPanelOrigin === "drawer" ? t("Back to journey") : t("Back to profile")}
         onBack={() => {
-          if (journeyPanelOrigin === "profile") setProfileReturnHighlight("stats");
+          if (journeyPanelOrigin === "drawer") setDrawerReturnHighlight("stats");
           setGlobalMilestonesOpen(false);
         }}
         onClose={closeProfileDialog}
@@ -6103,8 +6108,7 @@ export default function App() {
         onClose={closeProfileDialog}
       />
       {journeyHistoryOpen && <JourneyHistory onRecap={openJourneyRecap} backLabel={journeyPanelOrigin === "drawer" ? t("Back to journey") : t("Back to profile")} journeys={journeyHistory} loading={!historyLoaded} filters={journeyHistoryFilters} onFiltersChange={setJourneyHistoryFilters} onBack={() => {
-
-        if (journeyPanelOrigin === "profile") setProfileReturnHighlight("history");
+        if (journeyPanelOrigin === "drawer") setDrawerReturnHighlight("history");
         setJourneyHistoryOpen(false);
       }} onClose={closeProfileDialog} onShowMap={journey => {
         showCompletedJourneyOnMap(journey.points, journey.newGroundSegments);
@@ -6115,14 +6119,19 @@ export default function App() {
           <section
             className="exploration-recap"
           >
-            <div className="eyebrow">{explorationSummary.cityName || t("Journey recap")}</div>
+            <div className="exploration-recap__meta">
+              <div className="eyebrow">{explorationSummary.cityName || t("Journey recap")}</div>
+              <time dateTime={new Date(explorationSummary.startedAt).toISOString()}>
+                {new Date(explorationSummary.startedAt).toLocaleDateString(currentLanguage(), { dateStyle: "medium" })}
+              </time>
+            </div>
             <h2 id="exploration-recap-title" tabIndex={-1} data-testid="guide-recap">
               {Math.round(explorationSummary.newGroundKm * 1000) > 0
-                ? t("{{distance}} of new ground", { distance: formatDistance(explorationSummary.newGroundKm) })
+                ? <>+{formatDistance(explorationSummary.newGroundKm)} <small>{t("New ground")}</small></>
                 : t("Exploration complete")}
             </h2>
             <JourneyRecapMap
-              firstStreet={firstStreet}
+              firstStreet={recapRecord?.first ?? null}
               reward={mapRewards.selected}
               route={explorationSummary.route}
               points={recapDiscoveryPoints}
@@ -6132,13 +6141,7 @@ export default function App() {
               duration={journeyTimeCounter(explorationSummary.finishedAt - explorationSummary.startedAt).text}
             />
             <ContextualGuide topic="recap" />
-            {explorationSummary.cityProgress && (
-              <div className="exploration-recap__progress">
-                <strong>{explorationSummary.cityName}</strong>
-                <span>{formatNumber(explorationSummary.cityProgress.before, 3)}% → {formatNumber(explorationSummary.cityProgress.after, 3)}%</span>
-                <progress aria-label={t("City discovery")} max={100} value={explorationSummary.cityProgress.after} />
-              </div>
-            )}
+            {recapRecord?.first === null && <strong className="recap-record">✦ {t("Most new ground")}</strong>}
             <dl className="exploration-recap__details">
               <div><dt>{t("Travelled")}</dt><dd>{formatDistance(explorationSummary.travelledKm)}</dd></div>
               <div><dt>{t("Duration")}</dt><dd>{journeyTimeCounter(explorationSummary.finishedAt - explorationSummary.startedAt).text}</dd></div>
@@ -6153,7 +6156,14 @@ export default function App() {
                   finishedAt={explorationSummary.finishedAt} visible={healthVisible} source={healthPreference.source} />
                 : <HealthSetting preference={healthPreference} />
             )}
-            <div className="exploration-recap__date">{formatJourneyPeriod(explorationSummary.startedAt, explorationSummary.finishedAt)}</div>
+            {explorationSummary.cityProgress && (
+              <div className="exploration-recap__progress">
+                <strong>{explorationSummary.cityName}</strong>
+                <span>{formatDiscoveryPercentage(explorationSummary.cityProgress.after, false)}</span>
+                <progress aria-label={t("City discovery")} max={100} value={explorationSummary.cityProgress.after} />
+              </div>
+            )}
+            <div className="exploration-recap__time">{formatJourneyTimeRange(explorationSummary.startedAt, explorationSummary.finishedAt)}</div>
             <div className="exploration-recap__actions">
               <button type="button" data-swipe-back data-testid="recap-close" onClick={() => setExplorationSummary(null)}>{t("Done")}</button>
               <button
@@ -6176,7 +6186,11 @@ export default function App() {
           userId={accountUserId}
           accountEmail={accountUserEmail}
           keyboardInset={keyboardInset}
-          onClose={() => setFeedbackOpen(false)}
+          onBack={() => setFeedbackOpen(false)}
+          onClose={() => {
+            setFeedbackOpen(false);
+            closeProfileDialog();
+          }}
         />
       )}
       {activeAchievementCelebration && !explorationSummary && (

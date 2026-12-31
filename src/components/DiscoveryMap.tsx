@@ -639,9 +639,39 @@ export const DiscoveryMap = memo(function DiscoveryMap({
   );
 });
 
+const routeLayers = ["hecate-highlighted-route-halo", "hecate-highlighted-route-line"] as const;
+const discoveryLayers = ["hecate-highlighted-discoveries-shadow", "hecate-highlighted-discoveries-streets"] as const;
+
+/** Draw the trace once, without rebuilding the GeoJSON or changing the camera. */
+export function revealJourney(map: MapLibreMap): void {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  map.once("style.load", () => {
+    const lines = routeLayers.map(id => {
+      const color = map.getPaintProperty(id, "line-color");
+      if (typeof color !== "string") throw new TypeError(`Expected a solid journey color for ${id}`);
+      return { id, color };
+    });
+    const discoveries = discoveryLayers.filter(id => map.getLayer(id));
+    for (const id of discoveries) map.setLayoutProperty(id, "visibility", "none");
+    const start = performance.now();
+    let frame: number;
+    const draw = (time: number): void => {
+      const progress = Math.min(1, (time - start) / 800);
+      for (const { id, color } of lines) {
+        map.setPaintProperty(id, "line-gradient", progress === 1 ? undefined :
+          ["step", ["line-progress"], color, progress, "transparent"]);
+      }
+      if (progress < 1) frame = requestAnimationFrame(draw);
+      else for (const id of discoveries) map.setLayoutProperty(id, "visibility", "visible");
+    };
+    map.once("remove", () => cancelAnimationFrame(frame));
+    draw(start);
+  });
+}
+
 /** Keep discoveries above the journey trace regardless of overlay creation order. */
 function orderJourneyHighlights(map: MapLibreMap, beforeLayerId: string): void {
-  const layerIds = ["hecate-highlighted-route-halo", "hecate-highlighted-route-line", "hecate-highlighted-discoveries-shadow", "hecate-highlighted-discoveries-streets"];
+  const layerIds = [...routeLayers, ...discoveryLayers];
   const layers = map.getStyle().layers.map(layer => layer.id);
   const expected = layerIds.filter(id => layers.includes(id));
   const anchorIndex = layers.indexOf(beforeLayerId);
@@ -656,8 +686,7 @@ function syncHighlightedDiscoveries(
   reward: MapReward,
 ): void {
   const sourceId = "hecate-highlighted-discoveries";
-  const layerId = "hecate-highlighted-discoveries-streets";
-  const shadowLayerId = "hecate-highlighted-discoveries-shadow";
+  const [shadowLayerId, layerId] = discoveryLayers;
   const source = map.getSource(sourceId) as maplibregl.GeoJSONSource | undefined;
   if (segments.length === 0) {
     if (map.getLayer(layerId)) map.removeLayer(layerId);
@@ -713,8 +742,7 @@ function syncHighlightedRoute(
   reward: MapReward,
 ): void {
   const sourceId = "hecate-highlighted-route";
-  const haloLayerId = "hecate-highlighted-route-halo";
-  const lineLayerId = "hecate-highlighted-route-line";
+  const [haloLayerId, lineLayerId] = routeLayers;
   const source = map.getSource(sourceId) as
     | maplibregl.GeoJSONSource
     | undefined;
@@ -730,6 +758,7 @@ function syncHighlightedRoute(
   else map.addSource(sourceId, {
     type: "geojson",
     data: highlightedRouteData(points),
+    lineMetrics: true,
   });
   if (!map.getLayer(haloLayerId)) map.addLayer(
     {

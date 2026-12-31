@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DiscoveryJourneyMetric } from "./geo";
-import { weeklyJourneyActivity } from "./weeklyJourneyActivity";
+import { dailyJourneyActivity, weeklyJourneyActivity } from "./weeklyJourneyActivity";
 
 function journey(id: string, finishedAt: number, travelledKm: number, newGroundKm: number): DiscoveryJourneyMetric {
   return { journeyId: id, points: [], startedAt: finishedAt - 60000, finishedAt, travelledKm, newGroundKm };
@@ -52,4 +52,16 @@ describe("weekly journey activity", () => {
     expect(activity.days[6].startedAt).toBe(new Date(2026, 10, 1).getTime());
     expect(activity.activeDays).toBe(1);
   });
+});
+
+it("keeps month boundaries and leap day aligned with the weekly chart", () => {
+  const leapDay = new Date(2024, 1, 29);
+  const journeys = [
+    journey("morning", new Date(2024, 1, 29, 8).getTime(), 1, .5),
+    journey("evening", new Date(2024, 1, 29, 23, 59).getTime(), 3, 1),
+    journey("march", new Date(2024, 2, 1).getTime(), 4, 4),
+  ];
+  const days = dailyJourneyActivity(journeys, new Date(2024, 1, 1).getTime(), 29);
+  expect(days.at(-1)).toEqual({ startedAt: leapDay.getTime(), journeyCount: 2, travelledKm: 4, newGroundKm: 1.5 });
+  expect(days.at(-1)).toEqual(weeklyJourneyActivity(journeys, leapDay.getTime()).days[3]);
 });

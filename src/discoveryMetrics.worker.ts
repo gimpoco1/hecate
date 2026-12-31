@@ -1,4 +1,4 @@
-import { journeyHistoryEntries, type JourneyHistoryEntry } from "./journeyHistory";
+import { journeyHistoryEntries, shiftJourneyDay, type JourneyHistoryEntry } from "./journeyHistory";
 import { evaluatePersonalAchievements } from "./achievements";
 import { discoveredCityProgress, type CityBoundary } from "./city";
 import { discoveryJourneyMetrics } from "./geo";
@@ -87,7 +87,7 @@ self.addEventListener(
     const thisWeekJourneys = journeys.filter(
       (journey) => journey.finishedAt >= weekStart,
     );
-    const previousWeekStart = weekStart - 7 * 24 * 60 * 60 * 1_000;
+    const previousWeekStart = shiftJourneyDay(weekStart, -7);
     const previousWeekJourneys = journeys.filter(
       (journey) =>
         journey.finishedAt >= previousWeekStart && journey.finishedAt < weekStart,

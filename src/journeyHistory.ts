@@ -17,7 +17,28 @@ export function discoveryRecords(journeys: JourneyHistoryEntry[]) {
   return { first, mostNewGround };
 }
 
-export type JourneyHistoryFilters = { weekStart: number; selectedDay: number | null };
+export type JourneyHistoryFilters = {
+  period: "week" | "month";
+  anchor: number;
+  selectedDay: number | null;
+};
+
+/** The chart and list use the same local, end-exclusive interval. */
+export function journeyPeriod({ period, anchor }: JourneyHistoryFilters) {
+  if (period === "week") {
+    const start = journeyWeekStart(anchor);
+    return { start, end: shiftJourneyDay(start, 7), previous: shiftJourneyDay(start, -7), days: 7 };
+  }
+  const date = new Date(anchor);
+  const year = date.getFullYear();
+  const month = date.getMonth();
+  return {
+    start: new Date(year, month, 1).getTime(),
+    end: new Date(year, month + 1, 1).getTime(),
+    previous: new Date(year, month - 1, 1).getTime(),
+    days: new Date(year, month + 1, 0).getDate(),
+  };
+}
 
 /** Start weeks on Monday in the user's local timezone. */
 export function journeyWeekStart(timestamp: number): number {

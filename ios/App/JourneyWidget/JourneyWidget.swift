@@ -311,9 +311,9 @@ private struct JourneyMetrics: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            metric(distanceLabel(context.state.distanceKm), label: context.state.finishedAt == nil ? JourneyLocalization.text("this walk", language: context.state.language) : JourneyLocalization.text("walked", language: context.state.language))
-            Divider().frame(height: 36)
             metric(context.state.newGroundMeters.map { String(format: "+%.0f m", $0) } ?? "—", label: JourneyLocalization.text("new area", language: context.state.language))
+            Divider().frame(height: 36)
+            metric(distanceLabel(context.state.distanceKm), label: context.state.finishedAt == nil ? JourneyLocalization.text("this walk", language: context.state.language) : JourneyLocalization.text("walked", language: context.state.language))
             Divider().frame(height: 36)
             VStack(alignment: .leading, spacing: 2) {
                 if let finishedAt = context.state.finishedAt {
