@@ -2,11 +2,11 @@
   --forest: #e6edf0;
   --lime: #d9f26a;
   --paper: #20292e;
-  --muted: #bac7ce;
+  --muted: #bfced4;
   --theme-text: #e8edf0;
   --theme-text-rgb: 232, 237, 240;
-  --theme-text-muted: #bac7ce;
-  --theme-text-muted-rgb: 186, 199, 206;
+  --theme-text-muted: #bfced4;
+  --theme-text-muted-rgb: 191, 206, 212;
   --theme-text-accent: #bdd78e;
   --theme-text-accent-rgb: 189, 215, 142;
   --theme-text-danger: #f0aa98;
@@ -97,7 +97,13 @@
 :root[data-theme="dark"] .hecate-mark__bowl { fill: #a4becc; }
 :root[data-theme="dark"] .hecate-mark__handle { fill: #6f91a5; }
 :root[data-theme="dark"] .brand__mark { background: radial-gradient(circle at 50% 40%, #30404d, #1c2935); border-color: #566e7e; }
+:root[data-theme="dark"] .brand__mark .hecate-mark__flame { fill: #f5ff58; }
 
-.hecate-mark--image { object-fit: cover; border-radius: 50%; }
-:root[data-theme="dark"] .hecate-mark--image { filter: none; }
-.brand__mark .hecate-mark--image { width: 100%; height: 100%; border-radius: 50%; }
+
+:root[data-theme="dark"] :is(.account-activity-grid, .collection-card, .journey-week, .journey-weekly, .journey-stats-card, .account-profile-card) {
+  background: #2c3941;
+  border-color: #40515a;
+}
+:root[data-theme="dark"] .weekly-metric__track { background: #42515b; }
+:root[data-theme="dark"] .achievement-celebration__burst span:nth-child(even) { background: var(--theme-text-accent); }
+:root[data-theme="dark"] .achievement-celebration__burst span:nth-child(3n) { background: var(--theme-text-warm); }

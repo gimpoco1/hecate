@@ -1,3 +1,5 @@
+import { DiscoveryUpdates } from "./components/DiscoveryUpdates";
+import { rewardUpdates, useStatUpdates, type DiscoveryUpdate } from "./discoveryUpdates";
 import { SheetDialog } from "./components/SheetDialog";
 import { formatDistance } from "./distanceFormat";
 import { DailySteps, HealthSetting, JourneyHealth } from "./components/JourneyHealth";
@@ -10,9 +12,9 @@ import { ContextualGuide } from "./components/ContextualGuide";
 import { AnimatePresence } from "motion/react";
 import { OnboardingTour } from "./components/OnboardingTour";
 import { useOnboardingTour } from "./onboardingTour";
-import { loadMapRewards, saveMapRewards, unlockMapRewards, type RewardState, type MapReward } from "./goalRewards";
+import { MAP_REWARDS, loadMapRewards, saveMapRewards, unlockMapRewards, type RewardState, type MapReward } from "./goalRewards";
 import { createJourneyRecapRoute, recordedJourneyPoints, recapRouteFromJourney, type JourneyRecapRoute } from "./journeyRecap";
-import { discoveryRecords, type JourneyHistoryEntry, type JourneyHistoryFilters } from "./journeyHistory";
+import { discoveryRecords, journeyLevelUp, type JourneyHistoryEntry, type JourneyHistoryFilters } from "./journeyHistory";
 import { formatElapsedDuration } from "./durationFormat";
 import { JourneyHistory } from "./components/JourneyHistory";
 import { JourneyRecapMap } from "./components/JourneyRecapMap";
@@ -110,7 +112,7 @@ import { DiscoveryGlobe, globeZoom } from "./components/DiscoveryGlobe";
 import { DiscoveryMap } from "./components/DiscoveryMap";
 import { CityKeepsake } from "./components/CityKeepsake";
 import { requestDeviceHeadingPermission } from "./deviceHeading";
-import { AchievementCelebration } from "./components/AchievementCelebration";
+import { AchievementCelebration, MapRewardReveal } from "./components/AchievementCelebration";
 import { AccountLoadingScreen } from "./components/AccountLoadingScreen";
 import { FavoritePlaceEditor } from "./components/FavoritePlaceEditor";
 import { MapLeaderboardButton } from "./components/MapLeaderboardButton";
@@ -119,7 +121,8 @@ import {
   CityMilestones,
   type CityMilestoneProgress,
 } from "./components/CityMilestones";
-import { GlobalMilestonesSheet } from "./components/WorldMilestones";
+import { worldLevelLabel } from "./badges";
+import { GlobalMilestonesSheet, WorldMilestoneIcon } from "./components/WorldMilestones";
 import { SavedPlacesSheet } from "./components/SavedPlaces";
 import {
   AchievementsSheet,
@@ -216,6 +219,7 @@ import {
   type ActivityNotificationCategory,
   type ActivityNotificationPreferences,
 } from "./activityNotifications";
+import { JourneyStreak } from "./components/JourneyStreak";
 import { JourneyInvitation } from "./components/JourneyInvitation";
 import { BottomSheet } from "./components/BottomSheet";
 import type { Detent } from "./journeyUi";
@@ -530,11 +534,13 @@ type JourneyDetailsProps = {
   returnHighlight: "history" | "stats" | null;
   onHighlightEnd: () => void;
   historyLoaded: boolean;
+  syncNotice: string;
   healthSource: string | null;
   activeStartedAt: number | null;
   healthVisible: boolean;
   journeys: JourneyHistoryEntry[];
   onHistoryOpen: () => void;
+  onRecap: (journey: JourneyHistoryEntry) => void;
   expanded: boolean;
   todayDiscoveryDistance: number;
   todayTravelledDistance: number;
@@ -552,11 +558,13 @@ const JourneyDetails = memo(function JourneyDetails({
   returnHighlight,
   onHighlightEnd,
   historyLoaded,
+  syncNotice,
   healthSource,
   activeStartedAt,
   healthVisible,
   journeys,
   onHistoryOpen,
+  onRecap,
   expanded,
   todayDiscoveryDistance,
   todayTravelledDistance,
@@ -595,6 +603,7 @@ const JourneyDetails = memo(function JourneyDetails({
       aria-label={t("Walking overview")}
       aria-hidden={!expanded}
     >
+      {syncNotice && <p className="journey-sync" data-testid="drawer-sync" role="status">{syncNotice}</p>}
       {healthSource && activeStartedAt !== null && (
         <JourneyHealth key={activeStartedAt} startedAt={activeStartedAt} finishedAt={null}
           visible={expanded && healthVisible} source={healthSource} />
@@ -604,28 +613,39 @@ const JourneyDetails = memo(function JourneyDetails({
         aria-labelledby="drawer-stats-title"
       >
         {sectionHeading("stats", t("Journey stats"), onWalkingStatsOpen)}
-        {idleToday && <JourneyInvitation last={last ?? null} />}
-        <dl>
-          {!idleToday && <>
-            <div>
-              <dt>{t("New ground today")}</dt>
-              <dd>{formatDistance(todayDiscoveryDistance)}</dd>
-            </div>
-            <div>
-              <dt>{t("Travelled today")}</dt>
-              <dd>{formatDistance(todayTravelledDistance)}</dd>
-            </div>
-            <div>
-              <dt>{t("Time active today")}</dt>
-              <dd>{formatElapsedDuration(todayActiveTimeMs)}</dd>
-            </div>
-          </>}
-          {healthSource && <DailySteps visible={expanded && healthVisible} />}
-          {(!idleToday || currentStreakDays > 0) && <div>
-            <dt>{t("Current streak")}</dt>
-            <dd>{formatStreakDays(currentStreakDays)}</dd>
-          </div>}
-        </dl>
+        {idleToday && !last && <JourneyInvitation />}
+        <div className="journey-stats-card">
+          {currentStreakDays > 0 && <JourneyStreak todayTravelledDistance={todayTravelledDistance} journeys={journeys} count={currentStreakDays} />}
+          {idleToday && last && (
+            <button type="button" className="journey-return__last" data-testid="drawer-last-journey" onClick={() => onRecap(last)}>
+              <span>
+                <strong>{t("Last journey")}</strong>
+                <time dateTime={new Date(last.finishedAt).toISOString()}>
+                  {new Date(last.finishedAt).toLocaleDateString(currentLanguage(), { month: "short", day: "numeric" })}
+                </time>
+              </span>
+              <small>{t("{{value0}} travelled", { value0: formatDistance(last.travelledKm) })} · {t("{{distance}} of new ground", { distance: formatDistance(last.newGroundKm) })}</small>
+              <ChevronIcon size={16} strokeWidth={2.3} />
+            </button>
+          )}
+          <dl>
+            {!idleToday && <>
+              <div>
+                <dt>{t("New ground today")}</dt>
+                <dd>{formatDistance(todayDiscoveryDistance)}</dd>
+              </div>
+              <div>
+                <dt>{t("Travelled today")}</dt>
+                <dd>{formatDistance(todayTravelledDistance)}</dd>
+              </div>
+              <div>
+                <dt>{t("Time active today")}</dt>
+                <dd>{formatElapsedDuration(todayActiveTimeMs)}</dd>
+              </div>
+            </>}
+            {healthSource && <DailySteps visible={expanded && healthVisible} />}
+          </dl>
+        </div>
       </section>
       {(last || !idleToday || weekActiveTimeMs > 0 || weekDiscoveryDistance > 0) && (
         <section className="journey-global-stats" aria-labelledby="drawer-history-title">
@@ -644,17 +664,14 @@ const JourneyDetails = memo(function JourneyDetails({
   );
 });
 
-function formatJourneyTimeRange(startedAt: number, finishedAt: number): string {
-  const start = new Date(startedAt);
-  const end = new Date(finishedAt);
-  const date = new Intl.DateTimeFormat(currentLanguage(), { day: "numeric", month: "short", year: "numeric" });
-  const time = new Intl.DateTimeFormat(currentLanguage(), { hour: "numeric", minute: "2-digit" });
-  const endDate = date.format(start) === date.format(end) ? "" : `${date.format(end)} `;
-  return `${time.format(start)} – ${endDate}${time.format(end)}`;
-}
-
-function formatStreakDays(days: number) {
-  return t("day", { count: days });
+function formatJourneyPeriod(startedAt: number, finishedAt: number): string {
+  const language = currentLanguage();
+  const date = new Intl.DateTimeFormat(language, { dateStyle: "medium" });
+  if (date.format(startedAt) !== date.format(finishedAt)) {
+    return new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).formatRange(startedAt, finishedAt);
+  }
+  const time = new Intl.DateTimeFormat(language, { timeStyle: "short" });
+  return `${date.format(startedAt)} · ${time.formatRange(startedAt, finishedAt)}`;
 }
 
 type JourneyCounterDisplay = {
@@ -1178,9 +1195,16 @@ export default function App() {
   const journeyHistory = useMemo(() => historyEntries.filter(journey => journey.points.length >= 2 && journey.journeyId !== activeWalkRef.current?.id).sort((a, b) => b.startedAt - a.startedAt), [historyEntries, tracking]);
   const recapRecord = useMemo(() => {
     if (!explorationSummary) return null;
+    const journey = journeyHistory.find(entry => entry.journeyId === explorationSummary.walkId);
+    if (!journey || journey.points[0].achievementEligible === false) return null;
     const { first, mostNewGround } = discoveryRecords(journeyHistory);
-    if (first?.journeyId === explorationSummary.walkId) return { first: first.newGroundSegments[0][0] };
-    return mostNewGround?.journeyId === explorationSummary.walkId ? { first: null } : null;
+    if (journey === first) return { kind: "first", point: journey.newGroundSegments[0][0] } as const;
+    const level = journeyLevelUp(journeyHistory, journey);
+    if (level) return { kind: "level", level } as const;
+    if (journey === mostNewGround) return { kind: "best" } as const;
+    const city = explorationSummary.cityProgress;
+    if (city && city.before === 0 && city.after > 0) return { kind: "city" } as const;
+    return null;
   }, [journeyHistory, explorationSummary]);
   const journeyActivityQueueRef = useRef<Promise<void>>(Promise.resolve());
   const lastJourneyActivityUpdateRef = useRef(0);
@@ -1201,6 +1225,36 @@ export default function App() {
   const widgetStopRef = useRef<JourneyStopRequest | null>(null);
   const trackingUserRef = useRef<string | null>(null);
   const pendingWalksRef = useRef<PendingWalk[]>([]);
+  const [pendingWalkIds, setPendingWalkIds] = useState<string[]>([]);
+  const [offline, setOffline] = useState(!navigator.onLine);
+  const [weakGps, setWeakGps] = useState(false);
+  useEffect(() => {
+    const updateConnection = () => setOffline(!navigator.onLine);
+    window.addEventListener("online", updateConnection);
+    window.addEventListener("offline", updateConnection);
+    return () => {
+      window.removeEventListener("online", updateConnection);
+      window.removeEventListener("offline", updateConnection);
+    };
+  }, []);
+  const [historyDelayed, setHistoryDelayed] = useState(false);
+  const replacePendingWalks = useCallback((walks: PendingWalk[]) => {
+    pendingWalksRef.current = walks;
+    setPendingWalkIds(walks.map(walk => walk.id));
+  }, []);
+  const [waitingForUpload, setWaitingForUpload] = useState(false);
+  const hasPendingWalks = pendingWalkIds.length > 0;
+  useEffect(() => {
+    if (!hasPendingWalks) {
+      setWaitingForUpload(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setWaitingForUpload(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, [hasPendingWalks]);
+  const syncNotice = hasPendingWalks && (offline || waitingForUpload) ? t("Saved on this device · Waiting to sync")
+    : historyDelayed ? t("Journey history may be incomplete. Retrying sync…") : "";
+  const scheduleUploadRetry = useRef<(() => void) | null>(null);
   const walkUploadPromiseRef = useRef<Promise<void> | null>(null);
   const accountUserIdRef = useRef(accountUserId);
   accountUserIdRef.current = accountUserId;
@@ -1899,21 +1953,34 @@ export default function App() {
     const cached = loadCachedDiscoveryProgress(accountUserId);
     if (cached) setDiscoveryProgress(cached);
   }, [accountUserId]);
+  // Keep the worker loaded while offline and queue only the newest GPS snapshot.
+  const requestMetrics = useRef<((request: DiscoveryMetricsRequest) => void) | null>(null);
   useEffect(() => {
-    if (accountUserId && !discoveryHistoryReadyRef.current) return;
-    const generation = discoveryMetricsGenerationRef.current + 1;
-    discoveryMetricsGenerationRef.current = generation;
-    setDiscoveryProgressReady(false);
-    const cities = [...progressCities];
-    if (summaryCity && !cities.some(({ id }) => id === summaryCity.id))
-      cities.push(summaryCity);
     const worker = new Worker(
       new URL("./discoveryMetrics.worker.ts", import.meta.url),
       { type: "module" },
     );
+    let busy = false;
+    let pending: DiscoveryMetricsRequest | null = null;
+    const submit = (request: DiscoveryMetricsRequest): void => {
+      if (busy) {
+        pending = request;
+        return;
+      }
+      busy = true;
+      worker.postMessage(request);
+    };
+    requestMetrics.current = submit;
     worker.addEventListener(
       "message",
       (event: MessageEvent<DiscoveryMetricsResponse>): void => {
+        if (event.data.kind === "achievements") {
+          busy = false;
+          if (pending) {
+            submit(pending);
+            pending = null;
+          }
+        }
         if (event.data.generation !== discoveryMetricsGenerationRef.current)
           return;
         if (event.data.kind === "history") {
@@ -1946,6 +2013,8 @@ export default function App() {
       },
     );
     worker.addEventListener("error", (event) => {
+      busy = false;
+      pending = null;
       console.error("Discovery metrics worker failed", {
         message: event.message,
         filename: event.filename,
@@ -1953,6 +2022,19 @@ export default function App() {
         column: event.colno,
       });
     });
+    return () => {
+      requestMetrics.current = null;
+      worker.terminate();
+    };
+  }, [accountUserId]);
+  useEffect(() => {
+    if (accountUserId && !discoveryHistoryReadyRef.current) return;
+    const generation = discoveryMetricsGenerationRef.current + 1;
+    discoveryMetricsGenerationRef.current = generation;
+    setDiscoveryProgressReady(false);
+    const cities = [...progressCities];
+    if (summaryCity && !cities.some(({ id }) => id === summaryCity.id))
+      cities.push(summaryCity);
     const request: DiscoveryMetricsRequest = {
       generation,
       points,
@@ -1960,8 +2042,7 @@ export default function App() {
       cities,
       achievementCityIds: progressCities.map(({ id }) => id),
     };
-    worker.postMessage(request);
-    return () => worker.terminate();
+    requestMetrics.current!(request);
   }, [accountUserId, cells, points, progressCities, summaryCity]);
   const cityProgresses = useMemo(() => {
     const metrics = new Map(
@@ -2009,7 +2090,8 @@ export default function App() {
   }, [accountUserId, achievementEvaluations, citiesLoadedUserId, achievementEvaluationGeneration]);
   function selectMapReward(selected: MapReward): void {
     if (!accountUserId) throw new Error("Sign in to select a map appearance.");
-    const next = { ...loadMapRewards(accountUserId), selected };
+    const current = loadMapRewards(accountUserId);
+    const next = { ...current, selected, viewed: [...new Set([...(current.viewed ?? []), selected])] };
     saveMapRewards(accountUserId, next);
     setMapRewards(next);
     selectionHaptic();
@@ -2031,11 +2113,61 @@ export default function App() {
     [achievementEvaluations],
   );
   earnedAchievementIdsRef.current = new Set(earnedAchievementIds);
-  const activeAchievementCelebration = achievementTestPreview
-    ? personalAchievementDefinition(achievementTestPreview)
-    : achievementCelebrations[0]
-      ? personalAchievementDefinition(achievementCelebrations[0])
-      : null;
+  const [revealedMap, setRevealedMap] = useState<(typeof MAP_REWARDS)[number] | null>(null);
+  const [selectedUnlock, setSelectedUnlock] = useState<PersonalAchievementId | null>(null);
+  const presentedUnlock = achievementTestPreview ?? selectedUnlock;
+  const activeAchievementCelebration = presentedUnlock ? personalAchievementDefinition(presentedUnlock) : null;
+  const { pendingStats, dismissStats } = useStatUpdates(
+    accountUserId,
+    historyLoaded && discoveryProgressReady && citiesLoadedUserId === accountUserId &&
+      discoveryHistoryReadyRef.current && !showActiveJourneyMetrics && !walkFinalizing,
+    discoveryProgress.travelledDistance, cityProgresses, journeyHistory,
+  );
+  const updates = [...rewardUpdates(achievementCelebrations, mapRewards), ...pendingStats];
+
+  function dismissUnlock(id: PersonalAchievementId): void {
+    if (!accountUserId) return;
+    dismissAchievementUnlock(accountUserId, id);
+    setAchievementCelebrations(current => current.filter(item => item !== id));
+    void acknowledgeAchievementUnlock(accountUserId, id).catch(error =>
+      console.warn("Could not sync achievement acknowledgement", { id, error: errorDiagnostic(error) }));
+  }
+
+  function dismissUpdates(items: DiscoveryUpdate[]): void {
+    if (items.some(item => item.kind !== "reward")) dismissStats(items);
+    for (const item of items) {
+      if (item.kind !== "reward") continue;
+      if (item.achievement) dismissUnlock(item.reward.goal);
+      if (item.appearance) viewMapReward(item.reward.id);
+    }
+  }
+
+  function reviewUpdate(item: DiscoveryUpdate): void {
+    if (devToolsEnabled && devToolsVisible) setDevToolsOpen(false);
+    if (item.kind === "reward" && item.achievement) {
+      if (item.appearance) viewMapReward(item.reward.id);
+      setSelectedUnlock(item.reward.goal);
+      return;
+    }
+    selectionHaptic();
+    dismissUpdates([item]);
+    switch (item.kind) {
+      case "record":
+        openJourneyRecap(item.journey);
+        break;
+      case "level":
+        setJourneyPanelOrigin("drawer");
+        setGlobalMilestonesOpen(true);
+        break;
+      case "city":
+        setSyncOpen(true);
+        setCitiesOpen(true);
+        break;
+      case "reward":
+        setRevealedMap(item.reward);
+        break;
+    }
+  }
 
   useEffect(() => {
     if (!accountUserId) {
@@ -2057,6 +2189,7 @@ export default function App() {
       if (!active || accountUserIdRef.current !== accountUserId) return null;
       const localBeforeReconcile = loadAchievementUnlocks(accountUserId);
       const unlocks = reconcileAchievementUnlocks(accountUserId, earnedAchievementIds);
+      setAchievementCelebrations(confirmedPendingAchievementIds(unlocks.pending, earnedAchievementIds));
       return syncAchievementUnlocks(
         accountUserId,
         earnedAchievementIds,
@@ -2529,11 +2662,7 @@ export default function App() {
             !isAchievementUnlockPending(userId, achievementId)
           )
             return;
-          setAchievementCelebrations((current) =>
-            current.includes(achievementId)
-              ? current
-              : [achievementId, ...current],
-          );
+          setSelectedUnlock(achievementId);
           return;
         }
         if (event.notification.id === INACTIVITY_NOTIFICATION_ID) {
@@ -2607,7 +2736,11 @@ export default function App() {
     setExplorationSummary(null);
     setJourneyHistoryOpen(false);
     setHistoryEntries([]);
+    setAchievementCelebrations([]);
+    setSelectedUnlock(null);
+    setRevealedMap(null);
     setHistoryLoaded(false);
+    setHistoryDelayed(false);
     setJourneyHistoryFilters({ period: "week", anchor: Date.now(), selectedDay: null });
     initialMapFocusUserRef.current = null;
     setDiscoveryLoading(Boolean(accountUserId));
@@ -2619,7 +2752,7 @@ export default function App() {
     cellKeysRef.current = new Set();
     discoveryHistoryReadyRef.current = false;
     pointsRef.current = [];
-    pendingWalksRef.current = [];
+    replacePendingWalks([]);
     deferredLocationUiRef.current = false;
     if (!accountUserId) return;
 
@@ -2635,7 +2768,7 @@ export default function App() {
           if (journeyFinishedAtRef.current === null) {
             const pending = pendingWalksRef.current.filter(walk => !persistedWalkIds.has(walk.id));
             if (pending.length !== pendingWalksRef.current.length) {
-              pendingWalksRef.current = pending;
+              replacePendingWalks(pending);
               checkpointWalkJournal(accountUserId);
             }
           }
@@ -2667,6 +2800,7 @@ export default function App() {
             };
           }
           discoveryHistoryReadyRef.current = true;
+          setHistoryDelayed(false);
           if (!activeWalkRef.current)
             lastPointRef.current = mergedPoints.at(-1);
           void flushPendingWalks(accountUserId);
@@ -2679,6 +2813,7 @@ export default function App() {
         })
         .catch((error) => {
           if (!active) return;
+          setHistoryDelayed(true);
           console.warn("Could not load discovery history; retrying", errorDiagnostic(error));
           // Keep recording available offline. Upload/reconciliation remains
           // gated by discoveryHistoryReadyRef until a later retry succeeds.
@@ -2703,7 +2838,7 @@ export default function App() {
       };
       void restore().then((pending) => {
         if (!active || accountUserIdRef.current !== accountUserId) return;
-        pendingWalksRef.current = pending;
+        replacePendingWalks(pending);
         const recoveredPoints = pending.flatMap(recordedJourneyPoints);
         pointsRef.current = mergeRoutePoints(recoveredPoints);
         cellsRef.current = discoveryCellsFromPoints(recoveredPoints);
@@ -2724,7 +2859,7 @@ export default function App() {
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       if (finishFrame !== null) window.cancelAnimationFrame(finishFrame);
     };
-  }, [accountUserId, enqueueJourneyActivity, nativeApp, resetInactivityReminder]);
+  }, [accountUserId, enqueueJourneyActivity, nativeApp, replacePendingWalks, resetInactivityReminder]);
 
   const checkpointWalkJournal = (userId: string): void => {
     const walk = activeWalkRef.current;
@@ -2749,13 +2884,12 @@ export default function App() {
         try {
           await saveCompletedWalk(walk, userId);
         } catch (error) {
+          if (accountUserIdRef.current === userId) scheduleUploadRetry.current?.();
           console.warn("Could not upload the saved journey", { userId, walkId: walk.id, error: errorDiagnostic(error) });
           break;
         }
         if (accountUserIdRef.current !== userId || journeyFinishedAtRef.current !== null) break;
-        pendingWalksRef.current = pendingWalksRef.current.filter(
-          (item) => item.id !== walk.id,
-        );
+        replacePendingWalks(pendingWalksRef.current.filter(item => item.id !== walk.id));
         checkpointWalkJournal(userId);
       }
     })();
@@ -2829,12 +2963,13 @@ export default function App() {
         // This retry only syncs private history; publishing happens when a journey ends.
         setAutomaticUpdatePending(accountUserId, false);
       })()
-        .catch(() => undefined)
+        .catch(error => console.warn("Could not sync private journey history", { error: errorDiagnostic(error) }))
         .finally(() => {
           retrying = false;
           if (accountUserIdRef.current === accountUserId && (pendingWalksRef.current.length || isAutomaticUpdatePending(accountUserId))) scheduleRetry();
         });
     };
+    scheduleUploadRetry.current = scheduleRetry;
     retry();
     window.addEventListener("online", retry);
     window.addEventListener(AUTOMATIC_UPDATE_PENDING_EVENT, retry);
@@ -2842,6 +2977,7 @@ export default function App() {
     return () => {
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       window.removeEventListener("online", retry);
+      scheduleUploadRetry.current = null;
       window.removeEventListener(AUTOMATIC_UPDATE_PENDING_EVENT, retry);
       document.removeEventListener("visibilitychange", retry);
     };
@@ -2933,11 +3069,11 @@ export default function App() {
     void Promise.resolve(tracker?.stop()).catch(() => undefined);
     activeWalkRef.current = null;
     trackingUserRef.current = null;
-    pendingWalksRef.current = [];
+    replacePendingWalks([]);
     resetInactivityReminder();
     setTracking("idle");
     setPassiveLocationStatus("idle");
-  }, [accountUserId, resetInactivityReminder]);
+  }, [accountUserId, replacePendingWalks, resetInactivityReminder]);
 
   useEffect(
     () => () => {
@@ -3694,7 +3830,7 @@ export default function App() {
     if (active && walkOwner) {
       const pending = await completeWalkJournal(walkOwner, pendingWalksRef.current, { ...active, finishedAt });
       if (activeWalkRef.current !== active || trackingUserRef.current !== walkOwner) return;
-      pendingWalksRef.current = pending;
+      replacePendingWalks(pending);
     }
     const liveStart = explorationStartRef.current;
     if (Capacitor.isNativePlatform() && active && liveStart) {
@@ -4428,6 +4564,7 @@ export default function App() {
     reminderRef.current.reset();
     resetInactivityReminder();
     setReminderPrompt(null);
+    setWeakGps(false);
     setTracking("requesting");
     const recentPoint = latestPassivePointRef.current ?? currentPoint;
     if (recentPoint && isUsableGpsPoint(recentPoint)) {
@@ -4475,6 +4612,7 @@ export default function App() {
     const tracker = createJourneyRecordingTracker(
       createLocationTracker(walkId),
       progressCities,
+      signal => setWeakGps(signal === "weak"),
     );
     trackerRef.current = tracker;
     // The journey exists locally before the native watcher finishes starting,
@@ -5026,7 +5164,7 @@ export default function App() {
     }
   };
 
-  function openJourneyRecap(journey: JourneyHistoryEntry): void {
+  const openJourneyRecap = useCallback((journey: JourneyHistoryEntry): void => {
     const route = recapRouteFromJourney(journey);
     setExplorationSummary({
       walkId: journey.journeyId,
@@ -5038,7 +5176,7 @@ export default function App() {
       travelledKm: journey.travelledKm,
       cityName: journey.cityNames.join(" · "),
     });
-  }
+  }, []);
 
   const closeProfileDialog = () => {
     setDrawerReturnHighlight(null);
@@ -5195,6 +5333,10 @@ export default function App() {
   const fogAction = mode === "discover" ? t("Turn fog off") : t("Turn fog on");
   const showSignIn = authReady && !accountUserId;
   const globeView = !isCityScale && !routePlannerOpen && !activeNavigationRoute && !simulationRoute && !showActiveJourneyMetrics && !favoritePlacementActive && !tourVisible;
+  const showUpdates = Boolean(accountUserId && updates.length && !accountDataLoading && !tourVisible &&
+    !routePlannerOpen && !simulationRoute && !favoritePlacementActive && !highlightedRoutePoints.length &&
+    !showActiveJourneyMetrics && tracking !== "requesting" && !walkFinalizing &&
+    !(tracking === "unavailable" && !locationErrorDismissed) && !journeyStopMessage && !journeySaveError && !locationPermissionToastVisible && !leaderboardOpenError);
   const tourNeedsAccount = !accountUserId;
   const tourNeedsCity = Boolean(accountUserId && !isCityScale && (tour.step === "start" || tour.step === "stats"));
   const tourTarget = tourNeedsAccount ? "account-open" : tourNeedsCity ? "map-location-control" :
@@ -5419,7 +5561,8 @@ export default function App() {
           {navigationGuidance}
         </NavigationSimulation>
       )}
-      {devToolsEnabled && devToolsVisible && (
+      {showUpdates && <DiscoveryUpdates items={updates} onReview={reviewUpdate} onDismiss={dismissUpdates} />}
+      {!showUpdates && devToolsEnabled && devToolsVisible && (
         <aside className="dev-tools" aria-label={t("Development test tools")}>
           <div className="dev-tools__heading">
             <strong>{t("Dev tools")}</strong>
@@ -5497,7 +5640,7 @@ export default function App() {
           )}
         </aside>
       )}
-      {devToolsEnabled && !devToolsVisible && (
+      {!showUpdates && devToolsEnabled && !devToolsVisible && (
         <button
           className="dev-tools__restore"
           data-testid="dev-tools-open"
@@ -5846,9 +5989,9 @@ export default function App() {
           header={<>
             <div className="journey-card__summary">
               {!showActiveJourneyMetrics && <div className="eyebrow">{t("Your discovery")}</div>}
-              {showActiveJourneyMetrics && !nativeApp && (
-                <div className="tracking-notice" aria-label={t("Keep this page open and your screen on")}>
-                  {t("Keep screen on")}
+              {showActiveJourneyMetrics && (offline || weakGps || !nativeApp) && (
+                <div className="tracking-notice" role="status" data-testid="recording-status">
+                  {[weakGps && t("Weak GPS signal"), offline && t("Recording offline"), !nativeApp && t("Keep screen on")].filter(Boolean).join(" · ")}
                 </div>
               )}
               <div className="discovery-metrics">
@@ -5942,10 +6085,12 @@ export default function App() {
             returnHighlight={drawerReturnHighlight}
             onHighlightEnd={() => setDrawerReturnHighlight(null)}
             historyLoaded={historyLoaded}
+            syncNotice={syncNotice}
             healthSource={healthPreference?.enabled ? healthPreference.source : null}
             activeStartedAt={showActiveJourneyMetrics && activeWalkRef.current ? activeWalkRef.current.startedAt : null}
             healthVisible={healthVisible}
             journeys={journeyHistory}
+            onRecap={openJourneyRecap}
             onHistoryOpen={() => {
               setJourneyPanelOrigin("drawer");
               setJourneyHistoryOpen(true);
@@ -6122,7 +6267,7 @@ export default function App() {
             <div className="exploration-recap__meta">
               <div className="eyebrow">{explorationSummary.cityName || t("Journey recap")}</div>
               <time dateTime={new Date(explorationSummary.startedAt).toISOString()}>
-                {new Date(explorationSummary.startedAt).toLocaleDateString(currentLanguage(), { dateStyle: "medium" })}
+                {formatJourneyPeriod(explorationSummary.startedAt, explorationSummary.finishedAt)}
               </time>
             </div>
             <h2 id="exploration-recap-title" tabIndex={-1} data-testid="guide-recap">
@@ -6131,7 +6276,7 @@ export default function App() {
                 : t("Exploration complete")}
             </h2>
             <JourneyRecapMap
-              firstStreet={recapRecord?.first ?? null}
+              firstStreet={recapRecord?.kind === "first" ? recapRecord.point : null}
               reward={mapRewards.selected}
               route={explorationSummary.route}
               points={recapDiscoveryPoints}
@@ -6141,7 +6286,14 @@ export default function App() {
               duration={journeyTimeCounter(explorationSummary.finishedAt - explorationSummary.startedAt).text}
             />
             <ContextualGuide topic="recap" />
-            {recapRecord?.first === null && <strong className="recap-record">✦ {t("Most new ground")}</strong>}
+            {recapRecord?.kind === "level" && (
+              <strong className="recap-record">
+                <WorldMilestoneIcon icon={recapRecord.level.icon} />
+                {worldLevelLabel(recapRecord.level)} · {recapRecord.level.title}
+              </strong>
+            )}
+            {recapRecord?.kind === "best" && <strong className="recap-record">✦ {t("Most new ground")}</strong>}
+            {recapRecord?.kind === "city" && <strong className="recap-record">✦ {t("New city discovered")}</strong>}
             <dl className="exploration-recap__details">
               <div><dt>{t("Travelled")}</dt><dd>{formatDistance(explorationSummary.travelledKm)}</dd></div>
               <div><dt>{t("Duration")}</dt><dd>{journeyTimeCounter(explorationSummary.finishedAt - explorationSummary.startedAt).text}</dd></div>
@@ -6163,7 +6315,9 @@ export default function App() {
                 <progress aria-label={t("City discovery")} max={100} value={explorationSummary.cityProgress.after} />
               </div>
             )}
-            <div className="exploration-recap__time">{formatJourneyTimeRange(explorationSummary.startedAt, explorationSummary.finishedAt)}</div>
+            {(offline || waitingForUpload) && pendingWalkIds.includes(explorationSummary.walkId) && (
+              <p role="status" data-testid="recap-sync" className="journey-sync">{syncNotice}</p>
+            )}
             <div className="exploration-recap__actions">
               <button type="button" data-swipe-back data-testid="recap-close" onClick={() => setExplorationSummary(null)}>{t("Done")}</button>
               <button
@@ -6193,34 +6347,20 @@ export default function App() {
           }}
         />
       )}
+      {revealedMap && <MapRewardReveal reward={revealedMap} onSelectMapReward={selectMapReward} onDismiss={() => setRevealedMap(null)} />}
       {activeAchievementCelebration && !explorationSummary && (
         <AchievementCelebration
           key={activeAchievementCelebration.id}
           onSelectMapReward={selectMapReward}
           onViewMapReward={viewMapReward}
           achievement={activeAchievementCelebration}
-          remaining={Math.max(0, achievementCelebrations.length - 1)}
+          progressText={achievementEvaluations.find(item => item.earned && item.definition.id === activeAchievementCelebration.id)?.progressText}
           onDismiss={() => {
-            if (achievementTestPreview) {
-              setAchievementTestPreview(null);
-              return;
+            if (achievementTestPreview) setAchievementTestPreview(null);
+            else if (selectedUnlock) {
+              dismissUnlock(selectedUnlock);
+              setSelectedUnlock(null);
             }
-            if (accountUserId)
-              dismissAchievementUnlock(
-                accountUserId,
-                activeAchievementCelebration.id,
-              );
-            if (accountUserId)
-              void acknowledgeAchievementUnlock(
-                accountUserId,
-                activeAchievementCelebration.id,
-              ).catch((error) =>
-                console.warn(
-                  "Could not sync achievement acknowledgement",
-                  errorDiagnostic(error),
-                ),
-              );
-            setAchievementCelebrations((current) => current.slice(1));
           }}
         />
       )}

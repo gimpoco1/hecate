@@ -328,7 +328,7 @@ export function GlobalMilestonesSheet({
       >
         <SheetHeader id="walking-stats-title" testId="stats" title={t("Walking stats")} eyebrow={t("Your activity")}
           backLabel={backLabel} closeLabel={t("Close walking stats")} onBack={onBack} onClose={onClose} />
-        {walkingStats.walkCount === 0 && journeys.length === 0 ? <JourneyInvitation last={null} /> : <>
+        {walkingStats.walkCount === 0 && journeys.length === 0 ? <JourneyInvitation /> : <>
           <WalkingStatsOverview
             discoveryDistance={discoveryDistance}
             travelledKm={travelledKm}

@@ -1,4 +1,3 @@
-import { useAppearance } from "../appearance";
 import {
   mdiArrowLeft,
   mdiBellOutline,
@@ -196,18 +195,6 @@ export const ChevronIcon = ({ size, strokeWidth }: IconProps) => (
 );
 
 export function HecateMark({ size = 30 }: { size?: number }) {
-  const { theme } = useAppearance();
-  if (theme === "dark")
-    return (
-      <img
-        className="hecate-mark hecate-mark--image"
-        src="/app-icons/dark-mode.png"
-        width={size}
-        height={size}
-        alt=""
-        aria-hidden="true"
-      />
-    );
   return (
     <svg
       className="hecate-mark"

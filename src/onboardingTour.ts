@@ -1,4 +1,4 @@
-import { requestContextualGuides } from "./contextualGuides";
+import { requestContextualGuides, skipContextualGuides } from "./contextualGuides";
 import { useCallback, useEffect, useState } from "react";
 
 export const TOUR_STEPS = ["start", "stats", "navigation", "save", "city", "profile", "done"] as const;
@@ -21,6 +21,7 @@ export function nextTourStep(current: TourStep, completed: TourStep): TourStep {
 }
 
 export function resetOnboardingTour(): void {
+  skipContextualGuides();
   localStorage.removeItem(STORAGE_KEY);
 }
 
@@ -39,7 +40,12 @@ export function useOnboardingTour(): {
   }, []);
   const dismiss = (): void => {
     if (step === "finished") requestContextualGuides();
+    else skipContextualGuides();
     setStep("done");
   };
-  return { step, advance, dismiss, restart: () => setStep("start") };
+  const restart = (): void => {
+    skipContextualGuides();
+    setStep("start");
+  };
+  return { step, advance, dismiss, restart };
 }

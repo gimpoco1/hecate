@@ -1,3 +1,4 @@
+import { selectionHaptic } from "../haptics";
 import { JourneyChart } from "./JourneyChart";
 import { formatDistance } from "../distanceFormat";
 import type { ReactNode } from "react";
@@ -32,12 +33,20 @@ export function JourneyOverview({ filters, onFiltersChange, interval, earliest, 
   const activeDays = activity.filter(day => day.travelledKm > 0).length;
   const summary = journeyActivityTotals(visibleJourneys);
   const summaryLabel = selectedDay === null ? range : dates.format(selectedDay);
+  const changePeriod = (value: JourneyHistoryFilters["period"]): void => {
+    if (value === period) return;
+    selectionHaptic();
+    onFiltersChange({ ...filters, period: value });
+  };
   const selectDay = (day: number | null): void => onFiltersChange({ period, anchor: day ?? anchor, selectedDay: day });
-  const navigate = (date: number): void => onFiltersChange({ period, anchor: date, selectedDay: null });
+  const navigate = (date: number): void => {
+    selectionHaptic();
+    onFiltersChange({ period, anchor: date, selectedDay: null });
+  };
   return <section className="journey-week" data-testid="history-overview" aria-label={t("Journey history")}>
     <div className="segmented-control" role="group" aria-label={t("Journey history")}>
       {(["week", "month"] as const).map(value => <button key={value} type="button" data-testid={`history-${value}`}
-        aria-pressed={period === value} onClick={() => onFiltersChange({ ...filters, period: value })}>
+        aria-pressed={period === value} onClick={() => changePeriod(value)}>
         {value === "week" ? t("Week") : t("Month")}
       </button>)}
     </div>

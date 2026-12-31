@@ -15,10 +15,21 @@ export const CONTEXTUAL_GUIDES = {
   },
 } as const satisfies Record<string, { title: TranslationKey; description: TranslationKey }>;
 export type ContextualGuideId = keyof typeof CONTEXTUAL_GUIDES;
-export const CONTEXTUAL_GUIDE_RESET_EVENT = "hecate:contextual-guides-reset";
+const CHANGE_EVENT = "hecate:contextual-guides-change";
+const topics = Object.keys(CONTEXTUAL_GUIDES) as ContextualGuideId[];
 
-export function contextualGuideStorageKey(id: ContextualGuideId): string {
-  return `hecate.contextual-guide.v1.${id}`;
+export function subscribeToGuides(refresh: () => void): () => void {
+  window.addEventListener(CHANGE_EVENT, refresh);
+  window.addEventListener("storage", refresh);
+  return () => {
+    window.removeEventListener(CHANGE_EVENT, refresh);
+    window.removeEventListener("storage", refresh);
+  };
+}
+
+function contextualGuideStorageKey(id: ContextualGuideId): string {
+  // Legacy requests could survive Skip tour, so only honor fresh tour completions.
+  return `hecate.contextual-guide.v2.${id}`;
 }
 
 export function contextualGuideDismissed(value: string | null): boolean {
@@ -27,9 +38,20 @@ export function contextualGuideDismissed(value: string | null): boolean {
   throw new TypeError(`Invalid Hecate contextual guide preference: ${value}`);
 }
 
+export function isGuideDismissed(topic: ContextualGuideId): boolean {
+  return contextualGuideDismissed(localStorage.getItem(contextualGuideStorageKey(topic)));
+}
+
 export function requestContextualGuides(): void {
-  for (const id of Object.keys(CONTEXTUAL_GUIDES) as ContextualGuideId[]) {
-    localStorage.setItem(contextualGuideStorageKey(id), "requested");
-  }
-  window.dispatchEvent(new Event(CONTEXTUAL_GUIDE_RESET_EVENT));
+  for (const topic of topics) localStorage.setItem(contextualGuideStorageKey(topic), "requested");
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
+export function dismissContextualGuides(ids: readonly ContextualGuideId[]): void {
+  for (const topic of ids) localStorage.removeItem(contextualGuideStorageKey(topic));
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
+export function skipContextualGuides(): void {
+  dismissContextualGuides(topics);
 }

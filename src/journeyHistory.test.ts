@@ -1,7 +1,7 @@
 import { discoveryJourneyMetrics } from "./geo";
 import type { CityBoundary } from "./city";
 import { describe, expect, it } from "vitest";
-import { discoveryRecords, journeyCityNames, journeyHistoryEntries, journeyDateValue, parseJourneyDate, journeyWeekStart, shiftJourneyDay } from "./journeyHistory";
+import { journeyLevelUp, discoveryRecords, journeyCityNames, journeyHistoryEntries, journeyDateValue, parseJourneyDate, journeyWeekStart, shiftJourneyDay } from "./journeyHistory";
 
 describe("journey calendar", () => {
   it("assigns Sunday to its preceding Monday across a year boundary", () => {
@@ -79,4 +79,17 @@ it("finds the first discovery and biggest gain across recorded journeys, excludi
   const records = discoveryRecords(journeyHistoryEntries(routes, []).reverse());
   expect(records.first?.journeyId).toBe("first");
   expect(records.mostNewGround?.journeyId).toBe("best");
+});
+
+it("recognizes the journey that crossed a level even in reverse chronological order", () => {
+  const routes = discoveryJourneyMetrics([
+    { lng: 1, lat: 1, walkId: "first", recordedAt: 1 },
+    { lng: 1.03, lat: 1, walkId: "first", recordedAt: 2 },
+    { lng: 2, lat: 1, walkId: "second", recordedAt: 3 },
+    { lng: 2.03, lat: 1, walkId: "second", recordedAt: 4 },
+  ]);
+  const [previous, crossing] = journeyHistoryEntries(routes, []);
+  const history = [crossing, previous];
+  expect(journeyLevelUp(history, previous)).toBeNull();
+  expect(journeyLevelUp(history, crossing)?.thresholdKm).toBe(5);
 });

@@ -48,8 +48,8 @@ type CompositeProgram = {
 };
 
 const FOG_LAYER_ID = "hecate-discovery-fog";
-const FOG_TRANSITION_MS = 450;
-const LIQUID_SETTLE_MS = 1_800;
+const FOG_TRANSITION_MS = 300;
+const LIQUID_SETTLE_MS = 720;
 const MAX_FOG_RADIUS_SCALE = 3;
 const FOG_BUCKET_ZOOM = 12;
 const FOG_BUCKET_COUNT = 2 ** FOG_BUCKET_ZOOM;
@@ -557,6 +557,7 @@ export class DiscoveryFogLayer implements CustomLayerInterface {
   private transitionFrom: number;
   private transitionTo: number;
   private transitionStartedAt = 0;
+  private readonly reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   private liquidHead: [number, number] | null = null;
   private liquidStartedAt: number | null = null;
 
@@ -597,17 +598,21 @@ export class DiscoveryFogLayer implements CustomLayerInterface {
       nextHead &&
       !coordinatesMatch(previousHead, nextHead)
     ) {
-      this.liquidStartedAt = performance.now();
+      this.revealHead(nextHead);
     }
     this.map?.triggerRepaint();
   }
 
+  private revealHead(point: Coordinate): void {
+    const head = MercatorCoordinate.fromLngLat(point, 0);
+    this.liquidHead = [head.x, head.y];
+    this.liquidStartedAt = this.reducedMotion.matches ? null : performance.now();
+  }
+
   appendRoutePoint(previous: Coordinate | null, point: Coordinate): void {
-    this.appendRevealCoordinates(revealCoordinatesBetween(previous, [point]));
-    const liquidHead = MercatorCoordinate.fromLngLat(point, 0);
-    this.liquidHead = [liquidHead.x, liquidHead.y];
-    if (this.map && previous && !coordinatesMatch(previous, point))
-      this.liquidStartedAt = performance.now();
+    const added = this.appendRevealCoordinates(revealCoordinatesBetween(previous, [point]));
+    if (this.map && added && previous && !coordinatesMatch(previous, point))
+      this.revealHead(point);
     this.map?.triggerRepaint();
   }
 
@@ -616,7 +621,7 @@ export class DiscoveryFogLayer implements CustomLayerInterface {
     if (this.transitionTo === targetOpacity) return;
     const now = performance.now();
     this.modeOpacity = this.currentModeOpacity(now);
-    this.transitionFrom = this.modeOpacity;
+    this.transitionFrom = this.reducedMotion.matches ? targetOpacity : this.modeOpacity;
     this.transitionTo = targetOpacity;
     this.transitionStartedAt = now;
     this.map?.triggerRepaint();

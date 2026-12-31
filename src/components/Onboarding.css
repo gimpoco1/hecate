@@ -41,13 +41,22 @@
 .onboarding .onboarding-warning { display: flex; align-items: flex-start; gap: 9px; padding: 12px 14px; border: 1px solid color-mix(in srgb, #d69532 45%, transparent); border-radius: 14px; background: color-mix(in srgb, #d69532 10%, var(--paper)); color: color-mix(in srgb, #b77917 75%, var(--forest)); font-size: 13px; line-height: 1.5; }
 .onboarding-warning > svg { flex: 0 0 18px; margin-top: 1px; }
 .intro-discovery-route { stroke-dasharray: 1; stroke-dashoffset: 0; }
-.onboarding-art--discover[data-animated="true"] .intro-discovery-route { animation: intro-route-reveal 6s ease-in-out infinite; }
-.onboarding-art--discover[data-animated="true"] .intro-discovery-glow { transform-origin: 205px 145px; animation: intro-ground-reveal 6s ease-in-out infinite; }
-.onboarding-art--discover[data-animated="true"] .intro-destination { animation: intro-destination-bob 3s ease-in-out infinite; }
-@keyframes intro-route-reveal { 0%, 8% { stroke-dashoffset: 1; } 65%, 90% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
-@keyframes intro-ground-reveal { 0%, 8% { transform: scale(.25); opacity: .2; } 70%, 90% { transform: scale(1); opacity: 1; } 100% { transform: scale(1); opacity: .2; } }
-@keyframes intro-destination-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
-@media (prefers-reduced-motion: reduce) { .onboarding-art--discover[data-animated="true"] * { animation: none; } }
+.intro-location { transform-box: fill-box; offset-anchor: center; offset-rotate: 0deg; }
+@media (prefers-reduced-motion: no-preference) {
+  .onboarding-art--discover .intro-discovery-route { animation: intro-route-reveal 6s ease-in-out infinite; }
+  .onboarding-art--discover .intro-location { animation: intro-follow 6s ease-in-out infinite; }
+  .onboarding-art--discover[data-animated="false"] :is(.intro-location, .intro-discovery-route) { animation-play-state: paused; }
+}
+@keyframes intro-route-reveal {
+  0%, 8% { stroke-dashoffset: 1; }
+  70%, 90% { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes intro-follow {
+  0%, 8% { offset-distance: 0%; opacity: 1; }
+  70%, 100% { offset-distance: 100%; opacity: 0; }
+  62% { opacity: 1; }
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .onboarding-art, .onboarding-copy { animation: intro-enter 260ms ease-out both; }

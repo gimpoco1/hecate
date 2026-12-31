@@ -1,3 +1,4 @@
+import { currentWorldMilestone, type WorldMilestoneTier } from "./badges";
 import type { DiscoveryJourneyRoute } from "./geo";
 import { cityPointPredicate, type CityBoundary } from "./city";
 import type { Coordinate } from "./types";
@@ -15,6 +16,14 @@ export function discoveryRecords(journeys: JourneyHistoryEntry[]) {
       (journey.newGroundKm === mostNewGround.newGroundKm && journey.finishedAt < mostNewGround.finishedAt)) mostNewGround = journey;
   }
   return { first, mostNewGround };
+}
+
+/** Match the profile's total distance at the time this journey finished. */
+export function journeyLevelUp(journeys: JourneyHistoryEntry[], journey: JourneyHistoryEntry): WorldMilestoneTier | null {
+  const before = journeys.reduce((total, entry) =>
+    entry.finishedAt < journey.finishedAt ? total + entry.travelledKm : total, 0);
+  const after = currentWorldMilestone(before + journey.travelledKm);
+  return before < after.thresholdKm ? after : null;
 }
 
 export type JourneyHistoryFilters = {

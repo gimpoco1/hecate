@@ -50,7 +50,7 @@ export function JourneyHistory({ backLabel, journeys, loading, filters, onFilter
     <section className="sheet profile-collection-sheet journey-history-sheet" onClick={event => event.stopPropagation()}>
       <SheetHeader id="journey-history-title" testId="history" title={t("Journey history")} eyebrow={t("Your map")}
         backLabel={backLabel} closeLabel={t("Close")} onBack={onBack} onClose={onClose} />
-      {!loading && journeys.length === 0 && <JourneyInvitation last={null} />}
+      {!loading && journeys.length === 0 && <JourneyInvitation />}
       {journeys.length > 0 && <JourneyOverview interval={interval} filters={filters} onFiltersChange={onFiltersChange}
         earliest={journeys.reduce((date, journey) => Math.min(date, journey.finishedAt), Date.now())}
         journeys={periodJourneys} visibleJourneys={visibleJourneys} />}
