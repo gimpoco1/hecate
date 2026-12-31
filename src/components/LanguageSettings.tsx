@@ -1,34 +1,14 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { SheetDialog, SheetHeader } from "./SheetDialog";
+import { useState } from "react";
 import { LANGUAGES, LANGUAGE_NAMES, currentLanguage, languagePreference, setLanguagePreference, t, useAppTranslation, type LanguagePreference } from "../i18n";
 import { mdiTranslate } from "@mdi/js";
-import { ArrowLeftIcon, ChevronIcon, XIcon } from "./Icons";
+import { ChevronIcon } from "./Icons";
 import { errorHaptic, selectionHaptic } from "../haptics";
 
 type Props = { onBack: () => void; onClose: () => void };
 
 export function LanguageSettings({ onBack, onClose }: Props) {
   useAppTranslation();
-  const panel = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const previousFocus = document.activeElement;
-    const handleKey = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") { event.stopPropagation(); onBack(); }
-      if (event.key !== "Tab") return;
-      const elements = panel.current?.querySelectorAll<HTMLElement>("button, input:checked");
-      if (!elements?.length) return;
-      const first = elements[0];
-      const last = elements[elements.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-    };
-    panel.current?.querySelector<HTMLInputElement>("input:checked")?.focus();
-    document.addEventListener("keydown", handleKey);
-    return () => {
-      document.removeEventListener("keydown", handleKey);
-      if (previousFocus instanceof HTMLElement) previousFocus.focus();
-    };
-  }, []);
   const [error, setError] = useState("");
   const preference = languagePreference();
   async function chooseLanguage(value: LanguagePreference): Promise<void> {
@@ -42,14 +22,11 @@ export function LanguageSettings({ onBack, onClose }: Props) {
       setError(t("Could not save your language. Check that device storage is available and try again."));
     }
   }
-  return createPortal(<div className="sheet-backdrop gpx-import-backdrop" onClick={event => { event.stopPropagation(); onBack(); }}>
-    <section ref={panel} className="sheet profile-collection-sheet appearance-settings-sheet" data-testid="language-panel"
-      onClick={event => event.stopPropagation()} aria-modal="true" role="dialog" aria-labelledby="language-settings-title">
-      <button type="button" data-swipe-back className="icon-button walking-stats-back" data-testid="language-back" aria-label={t("Back")} onClick={onBack}><ArrowLeftIcon /></button>
-      <button type="button" className="icon-button sheet__close" data-testid="language-close" aria-label={t("Close")} onClick={onClose}><XIcon /></button>
-      <div className="eyebrow">{t("Preferences")}</div>
-      <h2 id="language-settings-title">{t("Language")}</h2>
-      <p>{t("Choose your language, or follow your device settings.")}</p>
+  return (<SheetDialog className="sheet-backdrop gpx-import-backdrop" labelledBy="language-settings-title" onDismiss={onBack}>
+    <section className="sheet profile-collection-sheet appearance-settings-sheet" data-testid="language-panel"
+      onClick={event => event.stopPropagation()}>
+      <SheetHeader id="language-settings-title" testId="language" title={t("Language")} eyebrow={t("Preferences")}
+        backLabel={t("Back")} closeLabel={t("Close")} onBack={onBack} onClose={onClose} />
       <fieldset className="language-options" aria-label={t("App language")}>
         {(["system", ...LANGUAGES] as const).map(value => <label key={value}>
           <input type="radio" name="language" value={value} checked={preference === value} data-testid={`language-${value}`}
@@ -59,7 +36,7 @@ export function LanguageSettings({ onBack, onClose }: Props) {
       </fieldset>
       {error && <p role="alert">{error}</p>}
     </section>
-  </div>, document.body);
+  </SheetDialog>);
 }
 
 export function LanguageButton({ onClick }: { onClick: () => void }) {

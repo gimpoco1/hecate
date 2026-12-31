@@ -1,3 +1,4 @@
+import { SheetDialog } from "./SheetDialog";
 import { errorDiagnostic } from "../diagnostics";
 import { observeAuthSession } from "../authSession";
 import { formatNumber, t, useAppTranslation, setLanguagePreference } from "../i18n";
@@ -100,13 +101,10 @@ function ExplorerProfilePanel({
   );
 
   return (
-    <div className="explorer-profile-backdrop" onClick={onClose}>
+    <SheetDialog className="explorer-profile-backdrop" labelledBy="explorer-profile-title" onDismiss={onClose}>
       <aside
         className="explorer-profile"
         data-testid="leaderboard-explorer-profile"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="explorer-profile-title"
         onClick={(event) => event.stopPropagation()}
       >
         <button
@@ -190,7 +188,7 @@ function ExplorerProfilePanel({
         </section>
         <p className="explorer-profile__privacy">{t("Earned achievements and the city totals this explorer chose to share are shown. Routes and locations remain private.")}</p>
       </aside>
-    </div>
+    </SheetDialog>
   );
 }
 
@@ -487,12 +485,9 @@ function LeaderboardAccountPanel({
   );
 
   return (
-    <div className="leaderboard-panel-backdrop" onClick={onClose}>
+    <SheetDialog className="leaderboard-panel-backdrop" labelledBy="leaderboard-panel-title" onDismiss={onClose}>
       <aside
         className="leaderboard-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="leaderboard-panel-title"
         onClick={(event) => event.stopPropagation()}
       >
         <header className="leaderboard-panel__header">
@@ -722,7 +717,7 @@ function LeaderboardAccountPanel({
           </footer>
         )}
       </aside>
-    </div>
+    </SheetDialog>
   );
 }
 

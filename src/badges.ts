@@ -141,6 +141,11 @@ export function cityMilestoneProgress(discoveredKm: number) {
   };
 }
 
+export function worldLevelLabel(current: WorldMilestoneTier): string {
+  const level = WORLD_MILESTONE_TIERS.findIndex(({ id }) => id === current.id) + 1;
+  return t("Lv. {{value0}}", { value0: level });
+}
+
 export function currentWorldMilestone(travelledKm: number): WorldMilestoneTier {
   return [...WORLD_MILESTONE_TIERS]
     .reverse()

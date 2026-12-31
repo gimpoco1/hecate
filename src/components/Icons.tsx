@@ -1,4 +1,3 @@
-import { useAppearance } from "../appearance";
 import {
   mdiArrowLeft,
   mdiBellOutline,
@@ -183,6 +182,12 @@ export const XIcon = ({ size, strokeWidth }: IconProps) => (
     <path d="m6 6 12 12M18 6 6 18" />
   </svg>
 );
+export const ExternalLinkIcon = ({ size, strokeWidth }: IconProps) => (
+  <svg {...base(size, strokeWidth)}>
+    <path d="M14 4h6v6m0-6L10 14M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4" />
+  </svg>
+);
+
 export const ChevronIcon = ({ size, strokeWidth }: IconProps) => (
   <svg {...base(size, strokeWidth)}>
     <path d="m9 18 6-6-6-6" />
@@ -190,18 +195,6 @@ export const ChevronIcon = ({ size, strokeWidth }: IconProps) => (
 );
 
 export function HecateMark({ size = 30 }: { size?: number }) {
-  const { theme } = useAppearance();
-  if (theme === "dark")
-    return (
-      <img
-        className="hecate-mark hecate-mark--image"
-        src="/app-icons/dark-mode.png"
-        width={size}
-        height={size}
-        alt=""
-        aria-hidden="true"
-      />
-    );
   return (
     <svg
       className="hecate-mark"

@@ -28,7 +28,7 @@ export function AuthEntry({ disabled, onPendingChange, children }: Props) {
     <div className="auth-entry">
       {emailOpen ? (
         <>
-          <button ref={backButton} type="button" className="auth-entry__back" data-testid="auth-options-back"
+          <button ref={backButton} data-swipe-back type="button" className="auth-entry__back" data-testid="auth-options-back"
             disabled={disabled} onClick={() => setEmailOpen(false)}>
             <ArrowLeftIcon size={17} />
             {t("All sign-in options")} </button>

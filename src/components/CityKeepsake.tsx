@@ -6,7 +6,7 @@ import type { CityReliefRequest, CityReliefResponse } from "../cityRelief.worker
 import { createReliefScene, type ReliefScene } from "../reliefScene";
 import { reliefBuildingSource } from "../reliefBuildings";
 import { createReliefBackground, frameReliefMap } from "../reliefBackground";
-import { saveReliefImage } from "../reliefExport";
+import { saveMapImage } from "../mapImageExport";
 import type { DiscoveryCell } from "../types";
 import { currentLanguage, t, useAppTranslation } from "../i18n";
 import { XIcon } from "./Icons";
@@ -174,7 +174,7 @@ export function CityKeepsake({ city, cells, map, discoveredKm, percentage, onClo
     setError("");
     try {
       const blob = await scene.current.image({ cityName: city.name, discoveredKm, percentage, createdAt: Date.now() });
-      await saveReliefImage(blob, city.name);
+      await saveMapImage(blob, city.name);
     } catch (failure) {
       console.error("City relief export failed", { cityId: city.id, failure });
       setError(failure instanceof Error ? failure.message : t("Could not save your 3D map. Check available storage and try again."));

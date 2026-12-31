@@ -1,3 +1,10 @@
+import { DiscoveryUpdates } from "./components/DiscoveryUpdates";
+import { rewardUpdates, useStatUpdates, type DiscoveryUpdate } from "./discoveryUpdates";
+import { SheetDialog } from "./components/SheetDialog";
+import { formatDistance } from "./distanceFormat";
+import { DailySteps, HealthSetting, JourneyHealth } from "./components/JourneyHealth";
+import { useHealthPreference } from "./journeyHealth";
+import { MapSheet } from "./components/MapSheet";
 import { OnboardingLocationContext } from "./onboardingLocation";
 import { restartOnboarding } from "./components/Onboarding";
 import { TourCompletion } from "./components/TourCompletion";
@@ -5,20 +12,18 @@ import { ContextualGuide } from "./components/ContextualGuide";
 import { AnimatePresence } from "motion/react";
 import { OnboardingTour } from "./components/OnboardingTour";
 import { useOnboardingTour } from "./onboardingTour";
-import { loadMapRewards, saveMapRewards, unlockMapRewards, type RewardState, type MapReward } from "./goalRewards";
-import { WeeklyJourneyActivity } from "./components/WeeklyJourneyActivity";
-import { createJourneyRecapRoute, type JourneyRecapRoute } from "./journeyRecap";
-import { journeyWeekStart, type JourneyHistoryEntry, type JourneyHistoryFilters } from "./journeyHistory";
+import { MAP_REWARDS, loadMapRewards, saveMapRewards, unlockMapRewards, type RewardState, type MapReward } from "./goalRewards";
+import { createJourneyRecapRoute, recordedJourneyPoints, recapRouteFromJourney, type JourneyRecapRoute } from "./journeyRecap";
+import { discoveryRecords, journeyLevelUp, type JourneyHistoryEntry, type JourneyHistoryFilters } from "./journeyHistory";
 import { formatElapsedDuration } from "./durationFormat";
 import { JourneyHistory } from "./components/JourneyHistory";
-import { MapHighlightLegend } from "./components/MapHighlightLegend";
+import { JourneyRecapMap } from "./components/JourneyRecapMap";
 import { formatNumber, t, useAppTranslation, currentLanguage, languagePreference, setLanguagePreference } from "./i18n";
 import { errorDiagnostic } from "./diagnostics";
 import { deviatingNavigationPlayback, type NavigationPlayback } from "./navigationSimulation";
 import { cameraNeedsUpdate, mapCameraBearing, navigationCameraStep, type MapOrientation } from "./routeCamera";
 import { NavigationSimulation } from "./components/NavigationSimulation";
 import { useNavigationScreen } from "./navigationScreen";
-import { useEdgeSwipeBack } from "./edgeSwipeBack";
 import { NavigationTurn } from "./components/NavigationTurn";
 import { FeedbackForm } from "./components/FeedbackForm";
 import { setAppearancePreference, useAppearance } from "./appearance";
@@ -93,6 +98,7 @@ import {
   registerNotificationActions,
 } from "./notificationActions";
 import {
+  CityNotFoundError,
   canonicalCityForStoredBoundary,
   cityForMapCenter,
   discoveredCityPercentage,
@@ -101,10 +107,12 @@ import {
   preferredCityForView,
   type CityBoundary,
 } from "./city";
+import { NeighborhoodProgress } from "./components/NeighborhoodProgress";
+import { DiscoveryGlobe, globeZoom } from "./components/DiscoveryGlobe";
 import { DiscoveryMap } from "./components/DiscoveryMap";
 import { CityKeepsake } from "./components/CityKeepsake";
 import { requestDeviceHeadingPermission } from "./deviceHeading";
-import { AchievementCelebration } from "./components/AchievementCelebration";
+import { AchievementCelebration, MapRewardReveal } from "./components/AchievementCelebration";
 import { AccountLoadingScreen } from "./components/AccountLoadingScreen";
 import { FavoritePlaceEditor } from "./components/FavoritePlaceEditor";
 import { MapLeaderboardButton } from "./components/MapLeaderboardButton";
@@ -113,7 +121,8 @@ import {
   CityMilestones,
   type CityMilestoneProgress,
 } from "./components/CityMilestones";
-import { GlobalMilestonesSheet } from "./components/WorldMilestones";
+import { worldLevelLabel } from "./badges";
+import { GlobalMilestonesSheet, WorldMilestoneIcon } from "./components/WorldMilestones";
 import { SavedPlacesSheet } from "./components/SavedPlaces";
 import {
   AchievementsSheet,
@@ -210,13 +219,10 @@ import {
   type ActivityNotificationCategory,
   type ActivityNotificationPreferences,
 } from "./activityNotifications";
-import {
-  isInSystemGestureZone,
-  journeySheetOffsetPx,
-  shouldAllowHeaderGesture,
-  shouldExpandJourneySheet,
-  shouldStartJourneyDrag,
-} from "./journeyUi";
+import { JourneyStreak } from "./components/JourneyStreak";
+import { JourneyInvitation } from "./components/JourneyInvitation";
+import { BottomSheet } from "./components/BottomSheet";
+import type { Detent } from "./journeyUi";
 import {
   createForegroundLocationTracker,
   createLocationTracker,
@@ -279,7 +285,7 @@ type ExplorationSummary = {
   newGroundKm: number;
   travelledKm: number;
   cityName?: string;
-  cityPercentageAdded?: number;
+  cityProgress?: { before: number; after: number };
 };
 
 type PassiveLocationStatus =
@@ -305,8 +311,6 @@ const DEV_TOOLS_VISIBILITY_KEY = "hecate:dev-tools-visible";
 const DEV_TOOLS_ENABLED =
   import.meta.env.VITE_ENABLE_DEV_TOOLS === "1" ||
   (import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEV_TOOLS !== "0");
-const JOURNEY_SETTLE_DURATION_MS = 220;
-const JOURNEY_MAP_TAP_CLOSE_DURATION_MS = 70;
 
 function reminderMessage(minutes: number): string {
   return t("You have been walking for {{value0}} minutes. Start recording your journey?", { value0: minutes });
@@ -373,18 +377,13 @@ async function sendAchievementNotification(
   return true;
 }
 
-function formatDistance(distance: number) {
-  if (distance < 1) return `${Math.round(distance * 1000)} m`;
-  return `${formatNumber(distance, distance >= 10 ? 1 : 2)} km`;
-}
-
 function formatDiscoveryPercentage(
   percentage: number | null,
   loading: boolean,
 ) {
   if (loading) return "…";
   if (percentage === null) return "—";
-  if (percentage > 0 && percentage < 0.1) return "<0.1%";
+  if (percentage > 0 && percentage < 0.1) return "<" + formatNumber(0.1, 1) + "%";
   if (percentage < 10) return `${formatNumber(percentage, 1)}%`;
   return `${Math.round(percentage)}%`;
 }
@@ -511,10 +510,37 @@ export function saveCachedDiscoveryProgress(
   }
 }
 
+function WeeklyMetric({ label, current, previous, format }: {
+  label: string;
+  current: number;
+  previous: number;
+  format: (value: number) => string;
+}) {
+  const scale = Math.max(current, previous);
+  return (
+    <div className="weekly-metric">
+      <span>{label}</span>
+      <strong>{format(current)}</strong>
+      <div className="weekly-metric__track" aria-hidden="true">
+        {scale > 0 && <span style={{ width: `${100 * current / scale}%` }} />}
+        {previous > 0 && previous < current && <i style={{ left: `${100 * previous / scale}%` }} />}
+      </div>
+      <small>{t("Last week")} <span>{format(previous)}</span></small>
+    </div>
+  );
+}
+
 type JourneyDetailsProps = {
+  returnHighlight: "history" | "stats" | null;
+  onHighlightEnd: () => void;
+  historyLoaded: boolean;
+  syncNotice: string;
+  healthSource: string | null;
+  activeStartedAt: number | null;
+  healthVisible: boolean;
   journeys: JourneyHistoryEntry[];
-  onJourneyDayOpen: (day: number) => void;
-  accountUserId: string | null;
+  onHistoryOpen: () => void;
+  onRecap: (journey: JourneyHistoryEntry) => void;
   expanded: boolean;
   todayDiscoveryDistance: number;
   todayTravelledDistance: number;
@@ -529,9 +555,16 @@ type JourneyDetailsProps = {
 };
 
 const JourneyDetails = memo(function JourneyDetails({
+  returnHighlight,
+  onHighlightEnd,
+  historyLoaded,
+  syncNotice,
+  healthSource,
+  activeStartedAt,
+  healthVisible,
   journeys,
-  onJourneyDayOpen,
-  accountUserId,
+  onHistoryOpen,
+  onRecap,
   expanded,
   todayDiscoveryDistance,
   todayTravelledDistance,
@@ -545,29 +578,58 @@ const JourneyDetails = memo(function JourneyDetails({
   onWalkingStatsOpen,
 }: JourneyDetailsProps) {
   useAppTranslation();
+  const last = journeys[0];
+  const idleToday = historyLoaded && activeStartedAt === null && !todayTravelledDistance && !todayActiveTimeMs;
+  const sectionHeading = (id: "stats" | "history", title: string, onOpen: () => void) => (
+    <div className="journey-global-stats__heading">
+      <h3 id={`drawer-${id}-title`}>{title}</h3>
+      <button
+        type="button"
+        data-testid={`drawer-${id}`}
+        data-return-highlight={returnHighlight === id}
+        onAnimationEnd={onHighlightEnd}
+        aria-label={`${t("View all")} · ${title}`}
+        onClick={onOpen}
+      >
+        {t("View all")} <ChevronIcon size={14} strokeWidth={2.3} />
+      </button>
+    </div>
+  );
   return (
     <div
       className="journey-overview"
+      data-sheet-scroll
+      inert={!expanded}
       aria-label={t("Walking overview")}
       aria-hidden={!expanded}
     >
-      {accountUserId ? (
-        <>
-          <section
-            className="journey-global-stats"
-            aria-labelledby="journey-global-stats-title"
-          >
-            <div className="journey-global-stats__heading">
-              <h3 id="journey-global-stats-title">{t("Journey stats")}</h3>
-              <button
-                type="button"
-                aria-label={t("Open full walking stats")}
-                onClick={onWalkingStatsOpen}
-              >
-                {t("View all")} <ChevronIcon size={14} strokeWidth={2.3} />
-              </button>
-            </div>
-            <dl>
+      {syncNotice && <p className="journey-sync" data-testid="drawer-sync" role="status">{syncNotice}</p>}
+      {healthSource && activeStartedAt !== null && (
+        <JourneyHealth key={activeStartedAt} startedAt={activeStartedAt} finishedAt={null}
+          visible={expanded && healthVisible} source={healthSource} />
+      )}
+      <section
+        className="journey-global-stats"
+        aria-labelledby="drawer-stats-title"
+      >
+        {sectionHeading("stats", t("Journey stats"), onWalkingStatsOpen)}
+        {idleToday && !last && <JourneyInvitation />}
+        <div className="journey-stats-card">
+          {currentStreakDays > 0 && <JourneyStreak todayTravelledDistance={todayTravelledDistance} journeys={journeys} count={currentStreakDays} />}
+          {idleToday && last && (
+            <button type="button" className="journey-return__last" data-testid="drawer-last-journey" onClick={() => onRecap(last)}>
+              <span>
+                <strong>{t("Last journey")}</strong>
+                <time dateTime={new Date(last.finishedAt).toISOString()}>
+                  {new Date(last.finishedAt).toLocaleDateString(currentLanguage(), { month: "short", day: "numeric" })}
+                </time>
+              </span>
+              <small>{t("{{value0}} travelled", { value0: formatDistance(last.travelledKm) })} · {t("{{distance}} of new ground", { distance: formatDistance(last.newGroundKm) })}</small>
+              <ChevronIcon size={16} strokeWidth={2.3} />
+            </button>
+          )}
+          <dl>
+            {!idleToday && <>
               <div>
                 <dt>{t("New ground today")}</dt>
                 <dd>{formatDistance(todayDiscoveryDistance)}</dd>
@@ -580,77 +642,36 @@ const JourneyDetails = memo(function JourneyDetails({
                 <dt>{t("Time active today")}</dt>
                 <dd>{formatElapsedDuration(todayActiveTimeMs)}</dd>
               </div>
-              <div>
-                <dt>{t("Current streak")}</dt>
-                <dd>{formatStreakDays(currentStreakDays)}</dd>
-              </div>
-              <div>
-                <dt>{t("New ground this week")}</dt>
-                <dd>
-                  <span>{formatDistance(weekDiscoveryDistance)}</span>
-                  <small
-                    className={weekDeltaClassName(weekDiscoveryDeltaDistance)}
-                  >
-                    {formatWeekDistanceDelta(weekDiscoveryDeltaDistance)}
-                  </small>
-                </dd>
-              </div>
-              <div>
-                <dt>{t("Time active this week")}</dt>
-                <dd>
-                  <span>{formatElapsedDuration(weekActiveTimeMs)}</span>
-                  <small
-                    className={weekDeltaClassName(
-                      weekActiveDeltaTimeMs,
-                      30_000,
-                    )}
-                  >
-                    {formatWeekTimeDelta(weekActiveDeltaTimeMs)}
-                  </small>
-                </dd>
-              </div>
-            </dl>
-            <WeeklyJourneyActivity key={accountUserId} journeys={journeys} onDaySelect={onJourneyDayOpen} />
-          </section>
-          {cityProgress && <CityMilestones progress={cityProgress} />}
-        </>
-      ) : (
-        <p>{t("Sign in to see your walking stats and keep them in sync.")}</p>
+            </>}
+            {healthSource && <DailySteps visible={expanded && healthVisible} />}
+          </dl>
+        </div>
+      </section>
+      {(last || !idleToday || weekActiveTimeMs > 0 || weekDiscoveryDistance > 0) && (
+        <section className="journey-global-stats" aria-labelledby="drawer-history-title">
+          {sectionHeading("history", t("Journey history"), onHistoryOpen)}
+          <div className="journey-weekly">
+            <h4>{t("This week")}</h4>
+            <WeeklyMetric label={t("New ground")} format={formatDistance}
+              current={weekDiscoveryDistance} previous={weekDiscoveryDistance - weekDiscoveryDeltaDistance} />
+            <WeeklyMetric label={t("Active time")} format={formatElapsedDuration}
+              current={weekActiveTimeMs} previous={weekActiveTimeMs - weekActiveDeltaTimeMs} />
+          </div>
+        </section>
       )}
+      {(!idleToday || last) && cityProgress && <CityMilestones progress={cityProgress} />}
     </div>
   );
 });
 
 function formatJourneyPeriod(startedAt: number, finishedAt: number): string {
-  const start = new Date(startedAt);
-  const end = new Date(finishedAt);
-  const date = new Intl.DateTimeFormat(currentLanguage(), { day: "numeric", month: "short", year: "numeric" });
-  const time = new Intl.DateTimeFormat(currentLanguage(), { hour: "numeric", minute: "2-digit" });
-  const endDate = date.format(start) === date.format(end) ? "" : `${date.format(end)} `;
-  return `${date.format(start)} · ${time.format(start)} – ${endDate}${time.format(end)}`;
-}
-
-function formatStreakDays(days: number) {
-  return t("day", { count: days });
-}
-
-function formatWeekDistanceDelta(deltaKm: number) {
-  if (Math.abs(deltaKm) < 0.0005) return t("No change vs last week");
-  const sign = deltaKm > 0 ? "+" : "-";
-  return t("{{value0}}{{value1}} vs last week", { value0: sign, value1: formatDistance(Math.abs(deltaKm)) });
-}
-
-function formatWeekTimeDelta(deltaMs: number) {
-  if (Math.abs(deltaMs) < 30_000) return t("No change vs last week");
-  const sign = deltaMs > 0 ? "+" : "-";
-  return t("{{value0}}{{value1}} vs last week", { value0: sign, value1: formatElapsedDuration(Math.abs(deltaMs)) });
-}
-
-function weekDeltaClassName(delta: number, deadZone = 0.0005) {
-  if (Math.abs(delta) < deadZone) return "journey-global-stats__delta";
-  return delta > 0
-    ? "journey-global-stats__delta journey-global-stats__delta--up"
-    : "journey-global-stats__delta journey-global-stats__delta--down";
+  const language = currentLanguage();
+  const date = new Intl.DateTimeFormat(language, { dateStyle: "medium" });
+  if (date.format(startedAt) !== date.format(finishedAt)) {
+    return new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).formatRange(startedAt, finishedAt);
+  }
+  const time = new Intl.DateTimeFormat(language, { timeStyle: "short" });
+  return `${date.format(startedAt)} · ${time.formatRange(startedAt, finishedAt)}`;
 }
 
 type JourneyCounterDisplay = {
@@ -743,12 +764,11 @@ type JourneyCounterValueProps = {
 function JourneyCounterValue({ display }: JourneyCounterValueProps) {
   useAppTranslation();
   return (
-    <strong className="active-journey-value" aria-label={display.label}>
+    <strong className="active-journey-value" data-long={display.places.length >= 4} aria-label={display.label}>
       <span aria-hidden="true">{display.prefix}</span>
       <Counter
         value={display.value}
         places={display.places}
-        fontSize={16}
         gap={0}
       />
       <span aria-hidden="true">{display.suffix}</span>
@@ -813,7 +833,6 @@ async function retryGpxImportOperation(
 }
 
 export default function App() {
-  useEdgeSwipeBack();
   useAppTranslation();
   const { preference: appearancePreference, theme: appearanceTheme } = useAppearance();
   const [journeyStopMessage, setJourneyStopMessage] = useState<string | null>(
@@ -822,6 +841,8 @@ export default function App() {
   const [locationErrorDismissed, setLocationErrorDismissed] = useState(false);
   const [pendingSpeedStopReport, setPendingSpeedStopReport] =
     useState<JourneySpeedStopReport | null>(null);
+  const [mapSheet, setMapSheet] = useState<"finish" | "coverage" | null>(null);
+  const dismissMapSheet = (): void => setMapSheet(null);
   const [mode, setMode] = useState<MapMode>("discover");
   const [points, setPoints] = useState<Coordinate[]>([]);
   const [cells, setCells] = useState<DiscoveryCell[]>([]);
@@ -894,9 +915,11 @@ export default function App() {
     () => document.visibilityState === "visible",
   );
   const [iosAppActive, setIosAppActive] = useState(false);
+  const healthPreference = useHealthPreference(accountUserId);
+  const healthVisible = documentVisible && (Capacitor.getPlatform() !== "ios" || iosAppActive);
   const trackingStateRef = useRef<TrackingState>(tracking);
   trackingStateRef.current = tracking;
-  const [zoom, setZoom] = useState(initialLocation ? 14 : 1.35);
+  const [zoom, setZoom] = useState(() => initialLocation ? 14 : globeZoom());
   const [syncOpen, setSyncOpen] = useState(false);
   const [leaderboardOpenError, setLeaderboardOpenError] = useState<LeaderboardDestination | "public" | null>(null);
   const openLeaderboard = (destination: LeaderboardDestination): void => {
@@ -920,7 +943,7 @@ export default function App() {
   }, [feedbackOpen, authReady, accountUserId]);
   const [globalMilestonesOpen, setGlobalMilestonesOpen] = useState(false);
   const [journeyPanelOrigin, setJourneyPanelOrigin] = useState<"drawer" | "profile">("profile");
-  const [profileReturnHighlight, setProfileReturnHighlight] = useState<"history" | "stats" | null>(null);
+  const [drawerReturnHighlight, setDrawerReturnHighlight] = useState<"history" | "stats" | null>(null);
   const [savedPlacesOpen, setSavedPlacesOpen] = useState(false);
   const [citiesOpen, setCitiesOpen] = useState(false);
   const [keepsake, setKeepsake] = useState<{ city: CityBoundary; cells: DiscoveryCell[]; map: MapLibreMap; discoveredKm: number; percentage: number } | null>(null);
@@ -930,7 +953,6 @@ export default function App() {
   const [syncInitialIntent, setSyncInitialIntent] = useState<
     "signin" | "signup"
   >("signin");
-  const [coverageInfoOpen, setCoverageInfoOpen] = useState(false);
   const [discoveryLoading, setDiscoveryLoading] = useState(false);
   const [perspectiveView, setPerspectiveView] = useState(false);
   const plannedJourneyRouteRef = useRef<PlannedRoute | null>(null);
@@ -1068,7 +1090,7 @@ export default function App() {
     const actions = mapActionsRef.current;
     if (!routePlannerOpen || !topbar || !actions) return;
     const measure = (): void => {
-      const buttons = Array.from(actions.children);
+      const buttons = Array.from(actions.querySelectorAll("button"));
       const columnHeight =
         buttons.reduce(
           (height, button) => height + button.getBoundingClientRect().height,
@@ -1091,6 +1113,7 @@ export default function App() {
       window.removeEventListener("resize", measure);
     };
   }, [routePlannerOpen, routePanelHeight, keyboardInset]);
+  const [cityLookup, setCityLookup] = useState<"loading" | "unsupported" | "failed">("loading");
   const [cityBoundary, setCityBoundary] = useState<CityBoundary | null>(null);
   const [viewCenter, setViewCenter] = useState<{
     lng: number;
@@ -1102,7 +1125,9 @@ export default function App() {
   const [citiesLoadedUserId, setCitiesLoadedUserId] = useState<string | null>(
     null,
   );
-  const [citiesExpanded, setCitiesExpanded] = useState(false);
+  const [journeyDetent, setJourneyDetent] = useState<Detent>("collapsed");
+  const citiesExpanded = journeyDetent !== "collapsed";
+  const collapseJourneySheet = useCallback(() => setJourneyDetent("collapsed"), []);
   const [discoveryProgress, setDiscoveryProgress] = useState<
     Omit<DiscoveryProgressResponse, "kind" | "generation">
   >({
@@ -1127,7 +1152,7 @@ export default function App() {
   const [historyEntries, setHistoryEntries] = useState<JourneyHistoryEntry[]>([]);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [journeyHistoryOpen, setJourneyHistoryOpen] = useState(false);
-  const [journeyHistoryFilters, setJourneyHistoryFilters] = useState<JourneyHistoryFilters>(() => ({ weekStart: journeyWeekStart(Date.now()), selectedDay: null }));
+  const [journeyHistoryFilters, setJourneyHistoryFilters] = useState<JourneyHistoryFilters>(() => ({ period: "week", anchor: Date.now(), selectedDay: null }));
   const [explorationSummary, setExplorationSummary] =
     useState<ExplorationSummary | null>(null);
   const recapDiscoveryPoints = useMemo(() => explorationSummary
@@ -1168,6 +1193,19 @@ export default function App() {
   const lastPointRef = useRef<Coordinate | undefined>(undefined);
   const activeWalkRef = useRef<ActiveWalk | null>(null);
   const journeyHistory = useMemo(() => historyEntries.filter(journey => journey.points.length >= 2 && journey.journeyId !== activeWalkRef.current?.id).sort((a, b) => b.startedAt - a.startedAt), [historyEntries, tracking]);
+  const recapRecord = useMemo(() => {
+    if (!explorationSummary) return null;
+    const journey = journeyHistory.find(entry => entry.journeyId === explorationSummary.walkId);
+    if (!journey || journey.points[0].achievementEligible === false) return null;
+    const { first, mostNewGround } = discoveryRecords(journeyHistory);
+    if (journey === first) return { kind: "first", point: journey.newGroundSegments[0][0] } as const;
+    const level = journeyLevelUp(journeyHistory, journey);
+    if (level) return { kind: "level", level } as const;
+    if (journey === mostNewGround) return { kind: "best" } as const;
+    const city = explorationSummary.cityProgress;
+    if (city && city.before === 0 && city.after > 0) return { kind: "city" } as const;
+    return null;
+  }, [journeyHistory, explorationSummary]);
   const journeyActivityQueueRef = useRef<Promise<void>>(Promise.resolve());
   const lastJourneyActivityUpdateRef = useRef(0);
   const [requestedJourneyStopId, setRequestedJourneyStopId] = useState<
@@ -1187,24 +1225,41 @@ export default function App() {
   const widgetStopRef = useRef<JourneyStopRequest | null>(null);
   const trackingUserRef = useRef<string | null>(null);
   const pendingWalksRef = useRef<PendingWalk[]>([]);
+  const [pendingWalkIds, setPendingWalkIds] = useState<string[]>([]);
+  const [offline, setOffline] = useState(!navigator.onLine);
+  const [weakGps, setWeakGps] = useState(false);
+  useEffect(() => {
+    const updateConnection = () => setOffline(!navigator.onLine);
+    window.addEventListener("online", updateConnection);
+    window.addEventListener("offline", updateConnection);
+    return () => {
+      window.removeEventListener("online", updateConnection);
+      window.removeEventListener("offline", updateConnection);
+    };
+  }, []);
+  const [historyDelayed, setHistoryDelayed] = useState(false);
+  const replacePendingWalks = useCallback((walks: PendingWalk[]) => {
+    pendingWalksRef.current = walks;
+    setPendingWalkIds(walks.map(walk => walk.id));
+  }, []);
+  const [waitingForUpload, setWaitingForUpload] = useState(false);
+  const hasPendingWalks = pendingWalkIds.length > 0;
+  useEffect(() => {
+    if (!hasPendingWalks) {
+      setWaitingForUpload(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setWaitingForUpload(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, [hasPendingWalks]);
+  const syncNotice = hasPendingWalks && (offline || waitingForUpload) ? t("Saved on this device · Waiting to sync")
+    : historyDelayed ? t("Journey history may be incomplete. Retrying sync…") : "";
+  const scheduleUploadRetry = useRef<(() => void) | null>(null);
   const walkUploadPromiseRef = useRef<Promise<void> | null>(null);
   const accountUserIdRef = useRef(accountUserId);
   accountUserIdRef.current = accountUserId;
   const pendingMorningWalkStartUserIdRef = useRef<string | null>(null);
   const [morningWalkStartRequest, setMorningWalkStartRequest] = useState(0);
-  const journeyCardRef = useRef<HTMLElement | null>(null);
-  const journeyDragRef = useRef<{
-    pointerId: number;
-    startY: number;
-    startHeight: number;
-    currentHeight: number;
-    collapsedHeight: number;
-    expandedHeight: number;
-    moved: boolean;
-    startedExpanded: boolean;
-  } | null>(null);
-  const journeyDragFrameRef = useRef<number | null>(null);
-  const journeySettleFrameRef = useRef<number | null>(null);
   const resumeCenterFrameRef = useRef<number | null>(null);
   const followCameraFrameRef = useRef<number | null>(null);
   const followCameraTargetRef = useRef<Coordinate | null>(null);
@@ -1223,12 +1278,7 @@ export default function App() {
     setUserCentered(centered);
   }, []);
   const discoveryUiRefreshTimerRef = useRef<number | null>(null);
-  const journeyAnimationRef = useRef<Animation | null>(null);
-  const journeyExpandedRef = useRef(false);
   const initialMapFocusUserRef = useRef<string | null>(null);
-  const suppressJourneyClickRef = useRef(false);
-  const previewMapRef = useRef<MapLibreMap | null>(null);
-  const onPreviewZoomChange = useCallback(() => undefined, []);
   const cellsRef = useRef<DiscoveryCell[]>([]);
   const cellKeysRef = useRef<Set<string>>(new Set());
   const discoveryHistoryReadyRef = useRef(false);
@@ -1412,10 +1462,12 @@ export default function App() {
   // the real route boundaries, then this function credits only portions that
   // unlock new cells.
   const discoveryDistance = discoveryProgress.discoveryDistance;
-  const activeCity =
-    currentPoint && cityBoundary && isPointInCity(currentPoint, cityBoundary)
-      ? cityBoundary
-      : null;
+  const activeCity = useMemo(() => {
+    if (!currentPoint) return null;
+    if (cityBoundary && isPointInCity(currentPoint, cityBoundary)) return cityBoundary;
+    if (viewedCity && isPointInCity(currentPoint, viewedCity)) return viewedCity;
+    return discoveredCities.find(city => isPointInCity(currentPoint, city)) ?? null;
+  }, [currentPoint, cityBoundary, viewedCity, discoveredCities]);
   const isCityScale = zoom >= 6;
   const cachedViewCity = useMemo(
     () =>
@@ -1475,6 +1527,9 @@ export default function App() {
     ? Math.max(0, elapsedNow - activeWalkRef.current.startedAt)
     : 0;
   const showActiveJourneyMetrics = tracking === "tracking";
+  useEffect(() => {
+    if (tracking !== "tracking" && mapSheet === "finish") setMapSheet(null);
+  }, [tracking, mapSheet]);
   const displayedDistanceCounter = journeyDistanceCounter(activeWalkDistance);
   const activeWalkNewGroundMeters = useMemo(() => {
     const started = explorationStartRef.current;
@@ -1864,25 +1919,14 @@ export default function App() {
   }, [tracking]);
   useEffect(
     () => () => {
-      if (journeyDragFrameRef.current !== null)
-        cancelAnimationFrame(journeyDragFrameRef.current);
-      if (journeySettleFrameRef.current !== null)
-        cancelAnimationFrame(journeySettleFrameRef.current);
       if (resumeCenterFrameRef.current !== null)
         cancelAnimationFrame(resumeCenterFrameRef.current);
       stopFollowCameraAnimation();
       if (discoveryUiRefreshTimerRef.current !== null)
         window.clearTimeout(discoveryUiRefreshTimerRef.current);
-      journeyAnimationRef.current?.cancel();
     },
     [stopFollowCameraAnimation],
   );
-  useEffect(() => {
-    const card = journeyCardRef.current;
-    if (!card || journeyAnimationRef.current) return;
-    journeyExpandedRef.current = citiesExpanded;
-    card.dataset.expanded = String(citiesExpanded);
-  }, [citiesExpanded, isCityScale]);
   const progressCities = useMemo(() => {
     const unique = new Map(discoveredCities.map((city) => [city.id, city]));
     if (cityBoundary) unique.set(cityBoundary.id, cityBoundary);
@@ -1909,21 +1953,34 @@ export default function App() {
     const cached = loadCachedDiscoveryProgress(accountUserId);
     if (cached) setDiscoveryProgress(cached);
   }, [accountUserId]);
+  // Keep the worker loaded while offline and queue only the newest GPS snapshot.
+  const requestMetrics = useRef<((request: DiscoveryMetricsRequest) => void) | null>(null);
   useEffect(() => {
-    if (accountUserId && !discoveryHistoryReadyRef.current) return;
-    const generation = discoveryMetricsGenerationRef.current + 1;
-    discoveryMetricsGenerationRef.current = generation;
-    setDiscoveryProgressReady(false);
-    const cities = [...progressCities];
-    if (summaryCity && !cities.some(({ id }) => id === summaryCity.id))
-      cities.push(summaryCity);
     const worker = new Worker(
       new URL("./discoveryMetrics.worker.ts", import.meta.url),
       { type: "module" },
     );
+    let busy = false;
+    let pending: DiscoveryMetricsRequest | null = null;
+    const submit = (request: DiscoveryMetricsRequest): void => {
+      if (busy) {
+        pending = request;
+        return;
+      }
+      busy = true;
+      worker.postMessage(request);
+    };
+    requestMetrics.current = submit;
     worker.addEventListener(
       "message",
       (event: MessageEvent<DiscoveryMetricsResponse>): void => {
+        if (event.data.kind === "achievements") {
+          busy = false;
+          if (pending) {
+            submit(pending);
+            pending = null;
+          }
+        }
         if (event.data.generation !== discoveryMetricsGenerationRef.current)
           return;
         if (event.data.kind === "history") {
@@ -1956,6 +2013,8 @@ export default function App() {
       },
     );
     worker.addEventListener("error", (event) => {
+      busy = false;
+      pending = null;
       console.error("Discovery metrics worker failed", {
         message: event.message,
         filename: event.filename,
@@ -1963,6 +2022,19 @@ export default function App() {
         column: event.colno,
       });
     });
+    return () => {
+      requestMetrics.current = null;
+      worker.terminate();
+    };
+  }, [accountUserId]);
+  useEffect(() => {
+    if (accountUserId && !discoveryHistoryReadyRef.current) return;
+    const generation = discoveryMetricsGenerationRef.current + 1;
+    discoveryMetricsGenerationRef.current = generation;
+    setDiscoveryProgressReady(false);
+    const cities = [...progressCities];
+    if (summaryCity && !cities.some(({ id }) => id === summaryCity.id))
+      cities.push(summaryCity);
     const request: DiscoveryMetricsRequest = {
       generation,
       points,
@@ -1970,8 +2042,7 @@ export default function App() {
       cities,
       achievementCityIds: progressCities.map(({ id }) => id),
     };
-    worker.postMessage(request);
-    return () => worker.terminate();
+    requestMetrics.current!(request);
   }, [accountUserId, cells, points, progressCities, summaryCity]);
   const cityProgresses = useMemo(() => {
     const metrics = new Map(
@@ -1990,6 +2061,9 @@ export default function App() {
           b.percentage - a.percentage || a.city.name.localeCompare(b.city.name),
       );
   }, [discoveryProgress.cityMetrics, progressCities]);
+  const exploredCities = useMemo(() => cityProgresses
+    .filter(progress => progress.percentage > 0 || progress.distance > 0)
+    .map(progress => progress.city), [cityProgresses]);
   const activeCityProgress = activeCity
     ? cityProgresses.find(({ city }) => city.id === activeCity.id)
     : null;
@@ -2016,7 +2090,8 @@ export default function App() {
   }, [accountUserId, achievementEvaluations, citiesLoadedUserId, achievementEvaluationGeneration]);
   function selectMapReward(selected: MapReward): void {
     if (!accountUserId) throw new Error("Sign in to select a map appearance.");
-    const next = { ...loadMapRewards(accountUserId), selected };
+    const current = loadMapRewards(accountUserId);
+    const next = { ...current, selected, viewed: [...new Set([...(current.viewed ?? []), selected])] };
     saveMapRewards(accountUserId, next);
     setMapRewards(next);
     selectionHaptic();
@@ -2038,11 +2113,61 @@ export default function App() {
     [achievementEvaluations],
   );
   earnedAchievementIdsRef.current = new Set(earnedAchievementIds);
-  const activeAchievementCelebration = achievementTestPreview
-    ? personalAchievementDefinition(achievementTestPreview)
-    : achievementCelebrations[0]
-      ? personalAchievementDefinition(achievementCelebrations[0])
-      : null;
+  const [revealedMap, setRevealedMap] = useState<(typeof MAP_REWARDS)[number] | null>(null);
+  const [selectedUnlock, setSelectedUnlock] = useState<PersonalAchievementId | null>(null);
+  const presentedUnlock = achievementTestPreview ?? selectedUnlock;
+  const activeAchievementCelebration = presentedUnlock ? personalAchievementDefinition(presentedUnlock) : null;
+  const { pendingStats, dismissStats } = useStatUpdates(
+    accountUserId,
+    historyLoaded && discoveryProgressReady && citiesLoadedUserId === accountUserId &&
+      discoveryHistoryReadyRef.current && !showActiveJourneyMetrics && !walkFinalizing,
+    discoveryProgress.travelledDistance, cityProgresses, journeyHistory,
+  );
+  const updates = [...rewardUpdates(achievementCelebrations, mapRewards), ...pendingStats];
+
+  function dismissUnlock(id: PersonalAchievementId): void {
+    if (!accountUserId) return;
+    dismissAchievementUnlock(accountUserId, id);
+    setAchievementCelebrations(current => current.filter(item => item !== id));
+    void acknowledgeAchievementUnlock(accountUserId, id).catch(error =>
+      console.warn("Could not sync achievement acknowledgement", { id, error: errorDiagnostic(error) }));
+  }
+
+  function dismissUpdates(items: DiscoveryUpdate[]): void {
+    if (items.some(item => item.kind !== "reward")) dismissStats(items);
+    for (const item of items) {
+      if (item.kind !== "reward") continue;
+      if (item.achievement) dismissUnlock(item.reward.goal);
+      if (item.appearance) viewMapReward(item.reward.id);
+    }
+  }
+
+  function reviewUpdate(item: DiscoveryUpdate): void {
+    if (devToolsEnabled && devToolsVisible) setDevToolsOpen(false);
+    if (item.kind === "reward" && item.achievement) {
+      if (item.appearance) viewMapReward(item.reward.id);
+      setSelectedUnlock(item.reward.goal);
+      return;
+    }
+    selectionHaptic();
+    dismissUpdates([item]);
+    switch (item.kind) {
+      case "record":
+        openJourneyRecap(item.journey);
+        break;
+      case "level":
+        setJourneyPanelOrigin("drawer");
+        setGlobalMilestonesOpen(true);
+        break;
+      case "city":
+        setSyncOpen(true);
+        setCitiesOpen(true);
+        break;
+      case "reward":
+        setRevealedMap(item.reward);
+        break;
+    }
+  }
 
   useEffect(() => {
     if (!accountUserId) {
@@ -2064,6 +2189,7 @@ export default function App() {
       if (!active || accountUserIdRef.current !== accountUserId) return null;
       const localBeforeReconcile = loadAchievementUnlocks(accountUserId);
       const unlocks = reconcileAchievementUnlocks(accountUserId, earnedAchievementIds);
+      setAchievementCelebrations(confirmedPendingAchievementIds(unlocks.pending, earnedAchievementIds));
       return syncAchievementUnlocks(
         accountUserId,
         earnedAchievementIds,
@@ -2536,11 +2662,7 @@ export default function App() {
             !isAchievementUnlockPending(userId, achievementId)
           )
             return;
-          setAchievementCelebrations((current) =>
-            current.includes(achievementId)
-              ? current
-              : [achievementId, ...current],
-          );
+          setSelectedUnlock(achievementId);
           return;
         }
         if (event.notification.id === INACTIVITY_NOTIFICATION_ID) {
@@ -2609,13 +2731,17 @@ export default function App() {
     setCells([]);
     setDiscoveredCities([]);
     setCitiesLoadedUserId(null);
-    setCitiesExpanded(false);
-    setCoverageInfoOpen(false);
+    collapseJourneySheet();
+    setMapSheet(null);
     setExplorationSummary(null);
     setJourneyHistoryOpen(false);
     setHistoryEntries([]);
+    setAchievementCelebrations([]);
+    setSelectedUnlock(null);
+    setRevealedMap(null);
     setHistoryLoaded(false);
-    setJourneyHistoryFilters({ weekStart: journeyWeekStart(Date.now()), selectedDay: null });
+    setHistoryDelayed(false);
+    setJourneyHistoryFilters({ period: "week", anchor: Date.now(), selectedDay: null });
     initialMapFocusUserRef.current = null;
     setDiscoveryLoading(Boolean(accountUserId));
     if (discoveryUiRefreshTimerRef.current !== null)
@@ -2626,7 +2752,7 @@ export default function App() {
     cellKeysRef.current = new Set();
     discoveryHistoryReadyRef.current = false;
     pointsRef.current = [];
-    pendingWalksRef.current = [];
+    replacePendingWalks([]);
     deferredLocationUiRef.current = false;
     if (!accountUserId) return;
 
@@ -2642,7 +2768,7 @@ export default function App() {
           if (journeyFinishedAtRef.current === null) {
             const pending = pendingWalksRef.current.filter(walk => !persistedWalkIds.has(walk.id));
             if (pending.length !== pendingWalksRef.current.length) {
-              pendingWalksRef.current = pending;
+              replacePendingWalks(pending);
               checkpointWalkJournal(accountUserId);
             }
           }
@@ -2674,6 +2800,7 @@ export default function App() {
             };
           }
           discoveryHistoryReadyRef.current = true;
+          setHistoryDelayed(false);
           if (!activeWalkRef.current)
             lastPointRef.current = mergedPoints.at(-1);
           void flushPendingWalks(accountUserId);
@@ -2686,6 +2813,7 @@ export default function App() {
         })
         .catch((error) => {
           if (!active) return;
+          setHistoryDelayed(true);
           console.warn("Could not load discovery history; retrying", errorDiagnostic(error));
           // Keep recording available offline. Upload/reconciliation remains
           // gated by discoveryHistoryReadyRef until a later retry succeeds.
@@ -2710,8 +2838,8 @@ export default function App() {
       };
       void restore().then((pending) => {
         if (!active || accountUserIdRef.current !== accountUserId) return;
-        pendingWalksRef.current = pending;
-        const recoveredPoints = pending.flatMap(walk => walk.points);
+        replacePendingWalks(pending);
+        const recoveredPoints = pending.flatMap(recordedJourneyPoints);
         pointsRef.current = mergeRoutePoints(recoveredPoints);
         cellsRef.current = discoveryCellsFromPoints(recoveredPoints);
         cellKeysRef.current = new Set(cellsRef.current.map(discoveryCellKey));
@@ -2731,7 +2859,7 @@ export default function App() {
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       if (finishFrame !== null) window.cancelAnimationFrame(finishFrame);
     };
-  }, [accountUserId, enqueueJourneyActivity, nativeApp, resetInactivityReminder]);
+  }, [accountUserId, enqueueJourneyActivity, nativeApp, replacePendingWalks, resetInactivityReminder]);
 
   const checkpointWalkJournal = (userId: string): void => {
     const walk = activeWalkRef.current;
@@ -2756,13 +2884,12 @@ export default function App() {
         try {
           await saveCompletedWalk(walk, userId);
         } catch (error) {
+          if (accountUserIdRef.current === userId) scheduleUploadRetry.current?.();
           console.warn("Could not upload the saved journey", { userId, walkId: walk.id, error: errorDiagnostic(error) });
           break;
         }
         if (accountUserIdRef.current !== userId || journeyFinishedAtRef.current !== null) break;
-        pendingWalksRef.current = pendingWalksRef.current.filter(
-          (item) => item.id !== walk.id,
-        );
+        replacePendingWalks(pendingWalksRef.current.filter(item => item.id !== walk.id));
         checkpointWalkJournal(userId);
       }
     })();
@@ -2836,12 +2963,13 @@ export default function App() {
         // This retry only syncs private history; publishing happens when a journey ends.
         setAutomaticUpdatePending(accountUserId, false);
       })()
-        .catch(() => undefined)
+        .catch(error => console.warn("Could not sync private journey history", { error: errorDiagnostic(error) }))
         .finally(() => {
           retrying = false;
           if (accountUserIdRef.current === accountUserId && (pendingWalksRef.current.length || isAutomaticUpdatePending(accountUserId))) scheduleRetry();
         });
     };
+    scheduleUploadRetry.current = scheduleRetry;
     retry();
     window.addEventListener("online", retry);
     window.addEventListener(AUTOMATIC_UPDATE_PENDING_EVENT, retry);
@@ -2849,6 +2977,7 @@ export default function App() {
     return () => {
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       window.removeEventListener("online", retry);
+      scheduleUploadRetry.current = null;
       window.removeEventListener(AUTOMATIC_UPDATE_PENDING_EVENT, retry);
       document.removeEventListener("visibilitychange", retry);
     };
@@ -2940,11 +3069,11 @@ export default function App() {
     void Promise.resolve(tracker?.stop()).catch(() => undefined);
     activeWalkRef.current = null;
     trackingUserRef.current = null;
-    pendingWalksRef.current = [];
+    replacePendingWalks([]);
     resetInactivityReminder();
     setTracking("idle");
     setPassiveLocationStatus("idle");
-  }, [accountUserId, resetInactivityReminder]);
+  }, [accountUserId, replacePendingWalks, resetInactivityReminder]);
 
   useEffect(
     () => () => {
@@ -3286,31 +3415,33 @@ export default function App() {
     tracking,
   ]);
 
-  useEffect(() => () => cityLookupAbortRef.current?.abort(), []);
+  useEffect(() => () => {
+    cityLookupAbortRef.current?.abort();
+    lastCityLookupRef.current = null;
+  }, []);
+
+  const lookupCurrentCity = useCallback((point: Coordinate): void => {
+    lastCityLookupRef.current = { point, at: Date.now() };
+    cityLookupAbortRef.current?.abort();
+    const controller = new AbortController();
+    cityLookupAbortRef.current = controller;
+    setCityLookup("loading");
+    void fetchCityBoundary(point, controller.signal).then(city => {
+      if (!controller.signal.aborted) setCityBoundary(city);
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      setCityLookup(error instanceof CityNotFoundError ? "unsupported" : "failed");
+      console.warn("City boundary lookup failed", errorDiagnostic(error));
+    });
+  }, []);
 
   useEffect(() => {
     if (!currentPoint || activeCity) return;
     const previous = lastCityLookupRef.current;
-    const now = Date.now();
-    if (
-      previous &&
-      (now - previous.at < 15_000 ||
-        (!cityBoundary &&
-          now - previous.at < 300_000 &&
-          distanceKm(previous.point, currentPoint) < 1))
-    )
-      return;
-    lastCityLookupRef.current = { point: currentPoint, at: now };
-    cityLookupAbortRef.current?.abort();
-    const controller = new AbortController();
-    cityLookupAbortRef.current = controller;
-    fetchCityBoundary(currentPoint, controller.signal)
-      .then(setCityBoundary)
-      .catch((error) => {
-        if (!controller.signal.aborted)
-          console.warn("City boundary lookup failed", errorDiagnostic(error));
-      });
-  }, [activeCity, currentPoint]);
+    if (previous && distanceKm(previous.point, currentPoint) < 1 &&
+        Date.now() - previous.at < (cityBoundary ? 15_000 : 300_000)) return;
+    lookupCurrentCity(currentPoint);
+  }, [activeCity, currentPoint, cityBoundary, lookupCurrentCity]);
 
   useEffect(() => {
     if (!isCityScale || !viewCenter) {
@@ -3431,6 +3562,7 @@ export default function App() {
   }, [onZoomChange]);
 
   const focusOnUserPoint = (point: Coordinate) => {
+    initialMapFocusUserRef.current = accountUserId ?? "__anonymous__";
     followCameraEnabledRef.current = true;
     setFollowingUser(true);
     stopFollowCameraAnimation();
@@ -3447,8 +3579,7 @@ export default function App() {
             padding: { top: 0, bottom: 0, left: 0, right: 0 },
           }
           : {}),
-        duration: 1400,
-        essential: true,
+        duration: isCityScale ? 450 : 1200,
       },
       { hecateFollowCamera: true, hecateNavigationPoint: point },
     );
@@ -3457,22 +3588,33 @@ export default function App() {
   useEffect(() => {
     const focusIdentity = accountUserId ?? "__anonymous__";
     const map = mapRef.current;
-    if (!map || initialMapFocusUserRef.current === focusIdentity || !currentPoint || !followCameraEnabledRef.current)
+    if (!map || initialMapFocusUserRef.current === focusIdentity || !followCameraEnabledRef.current)
       return;
+    if (!currentPoint) {
+      // Resume at the last recorded destination without treating it as a live GPS fix.
+      if (!accountUserId || !historyLoaded || passiveLocationStatus === "requesting") return;
+      const last = journeyHistory[0]?.points.at(-1);
+      if (!last || routePlannerOpen) return;
+      map.jumpTo({ center: [last.lng, last.lat], zoom: 14 });
+      initialMapFocusUserRef.current = focusIdentity;
+      return;
+    }
     const targetZoom = 14;
     setViewCenter({ lng: currentPoint.lng, lat: currentPoint.lat });
     setZoom(targetZoom);
     setViewedCity(null);
-    map.jumpTo({
+    map.flyTo({
       center: [currentPoint.lng, currentPoint.lat],
+      duration: map.getZoom() < 6 ? 1200 : 0,
       zoom: targetZoom,
       pitch: 0,
       bearing: 0,
     });
     initialMapFocusUserRef.current = focusIdentity;
-  }, [accountUserId, currentPoint, mapReadyGeneration]);
+  }, [accountUserId, currentPoint, historyLoaded, journeyHistory, mapReadyGeneration, passiveLocationStatus, routePlannerOpen]);
 
   const addPoint = (point: Coordinate) => {
+    if (!activeWalkRef.current || journeyFinishedAtRef.current !== null) return;
     if (
       widgetStopRef.current &&
       widgetStopRef.current.walkId === activeWalkRef.current?.id
@@ -3666,13 +3808,11 @@ export default function App() {
   const finishActiveWalk = async () => {
     resetInactivityReminder();
     stopFollowCameraAnimation();
-    if (document.visibilityState === "visible") flushDiscoveryUiRefresh();
     if (
       document.visibilityState === "visible" &&
       deferredLocationUiRef.current
     ) {
       deferredLocationUiRef.current = false;
-      setPoints([...pointsRef.current]);
       setCells([...cellsRef.current]);
       if (lastPointRef.current) setCurrentPoint(lastPointRef.current);
     }
@@ -3690,7 +3830,7 @@ export default function App() {
     if (active && walkOwner) {
       const pending = await completeWalkJournal(walkOwner, pendingWalksRef.current, { ...active, finishedAt });
       if (activeWalkRef.current !== active || trackingUserRef.current !== walkOwner) return;
-      pendingWalksRef.current = pending;
+      replacePendingWalks(pending);
     }
     const liveStart = explorationStartRef.current;
     if (Capacitor.isNativePlatform() && active && liveStart) {
@@ -3713,6 +3853,8 @@ export default function App() {
         ...active,
         finishedAt,
       };
+      pointsRef.current = mergeRoutePoints(pointsRef.current, recordedJourneyPoints(completed));
+      flushDiscoveryUiRefresh();
       if (isAutomaticUpdatesEnabled()) {
         setAutomaticUpdatePending(walkOwner, true);
       }
@@ -3758,11 +3900,10 @@ export default function App() {
           void fetchCityBoundary(finalPoint)
             .then((city) => {
               if (accountUserIdRef.current !== walkOwner) return;
-              const percentageAdded = Math.max(
-                0,
-                discoveredCityPercentage(completedCells, city) -
-                  discoveredCityPercentage(previousCells, city),
-              );
+              const cityProgress = {
+                before: discoveredCityPercentage(previousCells, city),
+                after: discoveredCityPercentage(completedCells, city),
+              };
               setCityBoundary(city);
               setDiscoveredCities((current) =>
                 current.some((saved) => saved.id === city.id)
@@ -3775,7 +3916,7 @@ export default function App() {
                   ? {
                     ...current,
                     cityName: city.name,
-                    cityPercentageAdded: percentageAdded,
+                    cityProgress,
                   }
                   : current,
               );
@@ -4354,7 +4495,7 @@ export default function App() {
       ),
       travelledKm: routeDistanceKm(points),
       cityName: "Barcelona",
-      cityPercentageAdded: 0.03,
+      cityProgress: { before: 1.21, after: 1.24 },
     });
   };
 
@@ -4416,13 +4557,14 @@ export default function App() {
     void requestDeviceHeadingPermission();
     if (activeWalkRef.current || tracking === "requesting" || walkFinalizing || journeySaveError) return;
     if (!accountUserId) {
-      setSyncOpen(true);
+      openSignIn();
       return;
     }
     if (discoveryLoading) return;
     reminderRef.current.reset();
     resetInactivityReminder();
     setReminderPrompt(null);
+    setWeakGps(false);
     setTracking("requesting");
     const recentPoint = latestPassivePointRef.current ?? currentPoint;
     if (recentPoint && isUsableGpsPoint(recentPoint)) {
@@ -4470,6 +4612,7 @@ export default function App() {
     const tracker = createJourneyRecordingTracker(
       createLocationTracker(walkId),
       progressCities,
+      signal => setWeakGps(signal === "weak"),
     );
     trackerRef.current = tracker;
     // The journey exists locally before the native watcher finishes starting,
@@ -4693,261 +4836,10 @@ export default function App() {
     animateFollowCamera(point);
   };
 
-  const journeyBounds = (card: HTMLElement) => {
-    const collapsed =
-      Number.parseFloat(window.getComputedStyle(card).minHeight) || 88;
-    return { collapsed, expanded: card.getBoundingClientRect().height };
-  };
-
-  const journeyVisibleHeight = (card: HTMLElement) => {
-    const { collapsed, expanded } = journeyBounds(card);
-    const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
-    return Math.max(
-      collapsed,
-      Math.min(expanded, viewportHeight - card.getBoundingClientRect().top),
-    );
-  };
-
-  const setJourneyVisibleHeight = (
-    card: HTMLElement,
-    height: number,
-    expandedHeight?: number,
-  ) => {
-    const expanded = expandedHeight ?? journeyBounds(card).expanded;
-    card.style.transform = `translate3d(0, ${journeySheetOffsetPx(expanded, height)}px, 0)`;
-  };
-
-  const settleJourneySheet = useCallback(
-    (
-      expanded: boolean,
-      fromHeight?: number,
-      durationMs = JOURNEY_SETTLE_DURATION_MS,
-    ) => {
-      const card = journeyCardRef.current;
-      if (!card) return;
-      if (expanded !== journeyExpandedRef.current) selectionHaptic();
-      const { collapsed, expanded: expandedHeight } = journeyBounds(card);
-      const targetHeight = expanded ? expandedHeight : collapsed;
-      const startHeight = fromHeight ?? journeyVisibleHeight(card);
-      const reducedMotion = window.matchMedia(
-        "(prefers-reduced-motion: reduce)",
-      ).matches;
-
-      if (journeySettleFrameRef.current !== null) {
-        cancelAnimationFrame(journeySettleFrameRef.current);
-        journeySettleFrameRef.current = null;
-      }
-      journeyAnimationRef.current?.cancel();
-      journeyAnimationRef.current = null;
-      const offsetForHeight = (height: number) =>
-        `translate3d(0, ${journeySheetOffsetPx(expandedHeight, height)}px, 0)`;
-      const startTransform = offsetForHeight(startHeight);
-      const targetTransform = offsetForHeight(targetHeight);
-      const setVisualExpanded = (nextExpanded: boolean) => {
-        journeyExpandedRef.current = nextExpanded;
-        card.dataset.expanded = String(nextExpanded);
-      };
-      card.style.transform = startTransform;
-
-      if (reducedMotion) {
-        setVisualExpanded(expanded);
-        setCitiesExpanded(expanded);
-        card.style.removeProperty("transform");
-        return;
-      }
-
-      // Change visual state without a React render. This keeps the MapLibre tree
-      // and drawer lists out of the animation's critical path, and removes the
-      // content divider immediately when closing begins.
-      setVisualExpanded(expanded);
-
-      journeySettleFrameRef.current = requestAnimationFrame(() => {
-        journeySettleFrameRef.current = null;
-        if (journeyCardRef.current !== card) return;
-        card.style.transform = targetTransform;
-        const animation = card.animate(
-          [{ transform: startTransform }, { transform: targetTransform }],
-          {
-            duration: durationMs,
-            easing: "cubic-bezier(0.32, 0.72, 0, 1)",
-            fill: "both",
-          },
-        );
-        journeyAnimationRef.current = animation;
-        animation.onfinish = () => {
-          if (journeyAnimationRef.current !== animation) return;
-          journeyAnimationRef.current = null;
-          card.style.removeProperty("transform");
-          animation.cancel();
-          setCitiesExpanded(expanded);
-        };
-        animation.oncancel = () => {
-          if (journeyAnimationRef.current === animation) {
-            journeyAnimationRef.current = null;
-          }
-        };
-      });
-    },
-    [],
-  );
-
-  const beginJourneyDrag = (event: React.PointerEvent<HTMLElement>) => {
-    if (event.pointerType === "mouse" && event.button !== 0) return;
-    const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
-    if (
-      nativeApp &&
-      event.pointerType !== "mouse" &&
-      isInSystemGestureZone(viewportHeight, event.clientY)
-    )
-      return;
-    const target = event.target as HTMLElement;
-    const card = journeyCardRef.current;
-    if (!card) return;
-    const header = card.querySelector(
-      ".journey-card__header",
-    ) as HTMLElement | null;
-    const headerRect = header?.getBoundingClientRect();
-    const pointerOffsetFromHeaderTop =
-      headerRect && event.clientY >= headerRect.top
-        ? event.clientY - headerRect.top
-        : 0;
-    if (
-      headerRect &&
-      Boolean(target.closest(".journey-card__header")) &&
-      !shouldAllowHeaderGesture(headerRect.height, pointerOffsetFromHeaderTop)
-    ) {
-      return;
-    }
-    if (
-      !shouldStartJourneyDrag(
-        journeyExpandedRef.current,
-        Boolean(target.closest(".journey-card__header")),
-        Boolean(target.closest(".discovery-control")),
-      )
-    )
-      return;
-    const { collapsed, expanded } = journeyBounds(card);
-    const startHeight = journeyVisibleHeight(card);
-    setJourneyVisibleHeight(card, startHeight, expanded);
-    if (journeySettleFrameRef.current !== null) {
-      cancelAnimationFrame(journeySettleFrameRef.current);
-      journeySettleFrameRef.current = null;
-    }
-    journeyAnimationRef.current?.cancel();
-    journeyAnimationRef.current = null;
-    card.classList.add("journey-card--dragging");
-    const captureTarget = target.closest(".journey-card__handle") ?? event.currentTarget;
-    captureTarget.setPointerCapture(event.pointerId);
-    journeyDragRef.current = {
-      pointerId: event.pointerId,
-      startY: event.clientY,
-      startHeight,
-      currentHeight: startHeight,
-      collapsedHeight: collapsed,
-      expandedHeight: expanded,
-      moved: false,
-      startedExpanded: journeyExpandedRef.current,
-    };
-  };
-
-  const moveJourneyDrag = (event: React.PointerEvent<HTMLElement>) => {
-    const drag = journeyDragRef.current;
-    const card = journeyCardRef.current;
-    if (!drag || !card || drag.pointerId !== event.pointerId) return;
-    const { collapsedHeight: collapsed, expandedHeight: expanded } = drag;
-    const rawHeight = drag.startHeight + drag.startY - event.clientY;
-    const height =
-      rawHeight < collapsed
-        ? collapsed - (collapsed - rawHeight) * 0.22
-        : rawHeight > expanded
-          ? expanded + (rawHeight - expanded) * 0.22
-          : rawHeight;
-    drag.currentHeight = height;
-    drag.moved ||= Math.abs(event.clientY - drag.startY) > 6;
-
-    if (journeyDragFrameRef.current !== null) return;
-    journeyDragFrameRef.current = requestAnimationFrame(() => {
-      if (journeyDragRef.current)
-        setJourneyVisibleHeight(
-          card,
-          journeyDragRef.current.currentHeight,
-          journeyDragRef.current.expandedHeight,
-        );
-      journeyDragFrameRef.current = null;
-    });
-  };
-
-  const endJourneyDrag = (event: React.PointerEvent<HTMLElement>) => {
-    const drag = journeyDragRef.current;
-    const card = journeyCardRef.current;
-    if (!drag || !card || drag.pointerId !== event.pointerId) return;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    if (journeyDragFrameRef.current !== null) {
-      cancelAnimationFrame(journeyDragFrameRef.current);
-      journeyDragFrameRef.current = null;
-    }
-    if (!drag.moved) {
-      card.classList.remove("journey-card--dragging");
-      journeyDragRef.current = null;
-      settleJourneySheet(drag.startedExpanded, drag.currentHeight);
-      return;
-    }
-    event.preventDefault();
-    suppressJourneyClickRef.current = true;
-    window.setTimeout(() => {
-      suppressJourneyClickRef.current = false;
-    }, 0);
-    const { collapsedHeight: collapsed, expandedHeight } = drag;
-    // Pointer-up can arrive before the final pointer-move frame. Apply that
-    // last position so a single, deliberate swipe is never ignored.
-    const rawEndHeight = drag.startHeight + drag.startY - event.clientY;
-    drag.currentHeight =
-      rawEndHeight < collapsed
-        ? collapsed - (collapsed - rawEndHeight) * 0.22
-        : rawEndHeight > expandedHeight
-          ? expandedHeight + (rawEndHeight - expandedHeight) * 0.22
-          : rawEndHeight;
-    const totalDrag = event.clientY - drag.startY;
-    const shouldExpand = shouldExpandJourneySheet(
-      drag.startedExpanded,
-      totalDrag,
-    );
-    card.classList.remove("journey-card--dragging");
-    settleJourneySheet(shouldExpand, drag.currentHeight);
-    journeyDragRef.current = null;
-  };
-
-  const cancelJourneyDrag = (event: React.PointerEvent<HTMLElement>) => {
-    const drag = journeyDragRef.current;
-    const card = journeyCardRef.current;
-    if (!drag || !card || drag.pointerId !== event.pointerId) return;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    if (journeyDragFrameRef.current !== null) {
-      cancelAnimationFrame(journeyDragFrameRef.current);
-      journeyDragFrameRef.current = null;
-    }
-    card.classList.remove("journey-card--dragging");
-    settleJourneySheet(drag.startedExpanded, drag.currentHeight);
-    journeyDragRef.current = null;
-  };
-
-  const suppressClickAfterJourneyDrag = (
-    event: React.MouseEvent<HTMLElement>,
-  ) => {
-    if (!suppressJourneyClickRef.current) return;
-    suppressJourneyClickRef.current = false;
-    event.preventDefault();
-    event.stopPropagation();
-  };
-
   const focusDiscoveredCity = useCallback(
     (city: CityBoundary) => {
       // Close even if an older account has no matching cell geometry to focus.
-      settleJourneySheet(false);
+      collapseJourneySheet();
       setViewedCity(city);
 
       const cityCells = cells.filter((cell) => {
@@ -5002,8 +4894,7 @@ export default function App() {
         mapRef.current?.flyTo({
           center: [cityCenter.lng, cityCenter.lat],
           zoom: 14.2,
-          duration: 900,
-          essential: true,
+          duration: 600,
         });
         return;
       }
@@ -5013,8 +4904,7 @@ export default function App() {
         mapRef.current?.flyTo({
           center: coordinates[0],
           zoom: 14.2,
-          duration: 900,
-          essential: true,
+          duration: 600,
         });
         return;
       }
@@ -5028,12 +4918,11 @@ export default function App() {
         {
           padding: { top: 110, right: 44, bottom: 150, left: 44 },
           maxZoom: 14.2,
-          duration: 900,
-          essential: true,
+          duration: 600,
         },
       );
     },
-    [cells, settleJourneySheet],
+    [cells, collapseJourneySheet],
   );
 
   const toggleMapPerspective = () => {
@@ -5044,20 +4933,27 @@ export default function App() {
     setPerspectiveView(nextPerspective);
     map.easeTo({
       pitch: nextPerspective ? 52 : 0,
-      duration: 900,
-      essential: true,
+      duration: 420,
     });
   };
 
   const showGlobe = () => {
     suspendFollowCamera();
     setPerspectiveView(false);
-    mapRef.current?.flyTo({
-      center: [7, 24],
-      zoom: 1.35,
+    mapRef.current?.easeTo({
+      center: [mapRef.current.getCenter().lng, 24],
+      zoom: globeZoom(),
       pitch: 0,
       bearing: 0,
-      duration: 2200,
+      duration: 1500,
+    });
+  };
+
+  const showLocationSettings = (): void => {
+    void openLocationSettings().catch((error: Error) => {
+      console.warn("Could not open location settings", { error: errorDiagnostic(error) });
+      setLocationSettingsError(t("Could not open Settings. Enable location for Hecate in device Settings."));
+      setLocationPermissionToastVisible(true);
     });
   };
 
@@ -5268,8 +5164,22 @@ export default function App() {
     }
   };
 
+  const openJourneyRecap = useCallback((journey: JourneyHistoryEntry): void => {
+    const route = recapRouteFromJourney(journey);
+    setExplorationSummary({
+      walkId: journey.journeyId,
+      route,
+      cells: route.cells,
+      startedAt: journey.startedAt,
+      finishedAt: journey.finishedAt,
+      newGroundKm: journey.newGroundKm,
+      travelledKm: journey.travelledKm,
+      cityName: journey.cityNames.join(" · "),
+    });
+  }, []);
+
   const closeProfileDialog = () => {
-    setProfileReturnHighlight(null);
+    setDrawerReturnHighlight(null);
     setJourneyHistoryOpen(false);
     if (!accountUserId) setFeedbackOpen(false);
     setGlobalMilestonesOpen(false);
@@ -5284,7 +5194,7 @@ export default function App() {
       setSyncOpen(false);
       setFavoritePlacementActive(false);
       setFavoriteEditorMode("view");
-      if (journeyExpandedRef.current) settleJourneySheet(false);
+      collapseJourneySheet();
       setSelectedFavoritePlaceId(favorite.id);
       setFavoriteDraft({ ...favorite });
       const map = mapRef.current;
@@ -5294,18 +5204,17 @@ export default function App() {
         zoom: Math.max(map.getZoom(), 15.5),
         pitch: 0,
         bearing: 0,
-        duration: 650,
-        essential: true,
+        duration: 450,
       });
     },
-    [settleJourneySheet],
+    [collapseJourneySheet],
   );
 
   const focusMapOnCoordinates = useCallback(
     (coordinates: GeoJSON.Position[]) => {
       setSyncOpen(false);
       setSelectedFavoritePlaceId(null);
-      if (journeyExpandedRef.current) settleJourneySheet(false);
+      collapseJourneySheet();
       suspendFollowCamera();
       const map = mapRef.current;
       if (!map || coordinates.length === 0) return;
@@ -5332,7 +5241,7 @@ export default function App() {
         },
       );
     },
-    [settleJourneySheet, suspendFollowCamera],
+    [collapseJourneySheet, suspendFollowCamera],
   );
 
   const showRouteOnMap = useCallback(
@@ -5371,7 +5280,7 @@ export default function App() {
     map.stop();
     setCitiesOpen(false);
     setSyncOpen(false);
-    settleJourneySheet(false);
+    collapseJourneySheet();
     setKeepsake({ city, cells: [...cells], map, discoveredKm, percentage });
   };
 
@@ -5379,9 +5288,8 @@ export default function App() {
     setSelectedFavoritePlaceId(null);
     setHighlightedRoutePoints([]);
     setHighlightedNewGroundSegments([]);
-    if (journeyExpandedRef.current)
-      settleJourneySheet(false, undefined, JOURNEY_MAP_TAP_CLOSE_DURATION_MS);
-  }, [settleJourneySheet]);
+    collapseJourneySheet();
+  }, [collapseJourneySheet]);
 
   const handleFavoritePlaceRequest = useCallback(
     ({
@@ -5394,13 +5302,18 @@ export default function App() {
       suggestedName?: string;
     }) => {
       setFavoritePlacementActive(false);
+      selectionHaptic();
       setFavoriteEditorMode("edit");
       setFavoriteDraft(createFavoritePlace(lat, lng, suggestedName));
     },
     [],
   );
 
-  const locationControlCentered = Boolean(simulationPoint || locationIsCurrent) && (followingUser || userCentered);
+  const locationControlCentered = isCityScale && Boolean(simulationPoint || locationIsCurrent) && (followingUser || userCentered);
+  const openSignIn = (): void => {
+    setSyncInitialIntent("signin");
+    setSyncOpen(true);
+  };
   const navigationGuidance = activeNavigationRoute && (
     <NavigationTurn
       cue={turnCue}
@@ -5408,15 +5321,22 @@ export default function App() {
       remaining={navigationRemainingTravel?.route === activeNavigationRoute ? navigationRemainingTravel.travel : { distanceKm: activeNavigationRoute.distanceKm, durationSeconds: activeNavigationRoute.durationSeconds }}
     />
   );
-  const locationControlLabel = locationControlCentered
+  const locationControlLabel = isCityScale && locationControlCentered
     ? mapOrientation === "north-up" ? t("Switch to heading-up") : t("Switch to north-up")
     : (simulationPoint || locationIsCurrent) ? t("Center on my location") : t("Find my location");
 
-  const tourVisible = tour.step !== "done" && authReady && !accountDataLoading &&
+  const tourVisible = !mapSheet && tour.step !== "done" && authReady && !accountDataLoading &&
     !syncOpen && !routePlannerOpen && !simulationRoute && !favoriteDraft &&
-    !explorationSummary && !activeAchievementCelebration && !coverageInfoOpen &&
+    !explorationSummary && !activeAchievementCelebration &&
     !journeyHistoryOpen && !globalMilestonesOpen && !savedPlacesOpen &&
     !citiesOpen && !achievementsOpen && !feedbackOpen && !keepsake;
+  const fogAction = mode === "discover" ? t("Turn fog off") : t("Turn fog on");
+  const showSignIn = authReady && !accountUserId;
+  const globeView = !isCityScale && !routePlannerOpen && !activeNavigationRoute && !simulationRoute && !showActiveJourneyMetrics && !favoritePlacementActive && !tourVisible;
+  const showUpdates = Boolean(accountUserId && updates.length && !accountDataLoading && !tourVisible &&
+    !routePlannerOpen && !simulationRoute && !favoritePlacementActive && !highlightedRoutePoints.length &&
+    !showActiveJourneyMetrics && tracking !== "requesting" && !walkFinalizing &&
+    !(tracking === "unavailable" && !locationErrorDismissed) && !journeyStopMessage && !journeySaveError && !locationPermissionToastVisible && !leaderboardOpenError);
   const tourNeedsAccount = !accountUserId;
   const tourNeedsCity = Boolean(accountUserId && !isCityScale && (tour.step === "start" || tour.step === "stats"));
   const tourTarget = tourNeedsAccount ? "account-open" : tourNeedsCity ? "map-location-control" :
@@ -5426,7 +5346,7 @@ export default function App() {
 
   return (
     <main
-      className={`app-shell${routePlannerOpen ? " app-shell--route-planner" : ""}${simulationRoute ? " app-shell--navigation-preview" : ""}${activeNavigationRoute ? " app-shell--navigating" : ""}${keepsake ? " app-shell--keepsake" : ""}`}
+      className={`app-shell${globeView ? " app-shell--globe" : ""}${routePlannerOpen ? " app-shell--route-planner" : ""}${simulationRoute ? " app-shell--navigation-preview" : ""}${activeNavigationRoute ? " app-shell--navigating" : ""}${keepsake ? " app-shell--keepsake" : ""}`}
       style={
         routePlannerOpen
           ? ({
@@ -5449,17 +5369,17 @@ export default function App() {
             tour.step === "start" ? "Start here" : tour.step === "save" ? "Keep a place you love" :
               tour.step === "stats" ? "There is more in your journey drawer" : tour.step === "navigation" ? "Plan a journey" :
                 tour.step === "city" ? "Leaderboard" : "Your discoveries live here"}
-          description={tourNeedsAccount ? "Tap the profile button to sign in or create an account. Then we will show you the map controls." :
+          description={tourNeedsAccount ? "Tap Sign in to access your account or create one. Then we will show you the map controls." :
             tourNeedsCity ? journeyStopMessage ? "{{message}} You can retry Locate or select Next to continue the guide." : passiveLocationStatus === "requesting" ? "Finding your location" : "Zoom into a city to see your journey controls, or tap Locate to find your location." :
-              tour.step === "start" ? tracking === "tracking" ? "Your journey is recording. Tap Stop when you finish to save it and see your recap. You can keep recording while you explore the next tips." : "Tap Play when you are ready to explore. Allow location when asked. Tap the same button to stop and save your journey. You can also continue this tour without recording." :
+              tour.step === "start" ? tracking === "tracking" ? "Your journey is recording. Tap Stop when you finish to save it and see your recap. You can keep recording while you explore the next tips." : "Tap Start to record. When you’re done, tap the square and confirm to finish." :
                 tour.step === "save" ? favoritePlacementActive ? "Tap a place on the map, add its details, then save. Your place will be waiting in your profile." :
-                  "This bookmark saves a place, not your journey. Tap it, choose a spot on the map, and add the details. Try it now or go to the next tip." :
+                  "Tap the bookmark, then choose a spot on the map. You can also touch and hold a spot to save it." :
                   tour.step === "stats" ? "Tap the highlighted handle or drag the journey drawer up to see your activity, journey history, and city progress." :
                     tour.step === "navigation" ? "Tap the route button to choose a destination and find a route on foot or by bike. Add extra time if you want to explore more new ground." :
                       tour.step === "city" ? "Open the leaderboard to compare new ground by city. Once you share a city, your rank can appear here as you explore." :
                         "Tap the profile button to find saved places, journeys, achievements, and settings. You can restart this tour there anytime."}
           onNext={tourNeedsAccount ? null : () => {
-            if (tour.step === "stats" && citiesExpanded) settleJourneySheet(false);
+            if (tour.step === "stats" && citiesExpanded) collapseJourneySheet();
             tour.advance(tour.step);
           }}
           onDismiss={tour.dismiss}
@@ -5468,9 +5388,9 @@ export default function App() {
       <DiscoveryMap
         onReady={() => setMapReadyGeneration(generation => generation + 1)}
         initialCenter={initialLocation ? [initialLocation.lng, initialLocation.lat] : undefined}
-        initialZoom={initialLocation ? 14 : undefined}
+        initialZoom={initialLocation ? 14 : globeZoom()}
         reward={mapRewards.selected}
-        mode={mode}
+        mode={routePlannerOpen ? "map" : mode}
         points={points}
         cells={cells}
         highlightedPoints={highlightedRoutePoints}
@@ -5503,7 +5423,7 @@ export default function App() {
         favoritePlaces={favoritePlaces}
         selectedFavoritePlaceId={selectedFavoritePlaceId}
         favoritePlacementActive={favoritePlacementActive}
-        onFavoritePlaceRequest={handleFavoritePlaceRequest}
+        onFavoritePlaceRequest={accountUserId && !routePlannerOpen && !simulationRoute ? handleFavoritePlaceRequest : undefined}
         onFavoriteSelect={
           routePlannerOpen
             ? (favorite) => {
@@ -5554,6 +5474,11 @@ export default function App() {
           }}
           destination={routeDestination}
           searchCity={activeCity}
+          cityLookup={cityLookup}
+          onRetryCity={() => { if (currentPoint) lookupCurrentCity(currentPoint); }}
+          locationIssue={locationDisplayStatus === "denied" && nativeApp ? t("Allow location access in Settings to start your journey.") :
+            locationDisplayStatus === "denied" || locationDisplayStatus === "unavailable" ? locationStatusText : null}
+          onOpenSettings={nativeApp && locationDisplayStatus === "denied" ? showLocationSettings : null}
           origin={locationIsCurrent && currentPoint ? currentPoint : null}
           activeRoute={activeNavigationRoute}
           navigationPoint={
@@ -5575,8 +5500,13 @@ export default function App() {
           onPanelHeightChange={setRoutePanelHeight}
           onClose={clearPlannedRoute}
           onClear={clearRouteDestination}
+          locating={passiveLocationStatus === "requesting"}
           onLocate={locate}
           onStart={(route, mode) => {
+            if (!accountUserId) {
+              openSignIn();
+              return;
+            }
             const point = latestPassivePointRef.current ?? currentPoint;
             if (!point)
               throw new Error(t("Find your current location before starting navigation."));
@@ -5631,7 +5561,8 @@ export default function App() {
           {navigationGuidance}
         </NavigationSimulation>
       )}
-      {devToolsEnabled && devToolsVisible && (
+      {showUpdates && <DiscoveryUpdates items={updates} onReview={reviewUpdate} onDismiss={dismissUpdates} />}
+      {!showUpdates && devToolsEnabled && devToolsVisible && (
         <aside className="dev-tools" aria-label={t("Development test tools")}>
           <div className="dev-tools__heading">
             <strong>{t("Dev tools")}</strong>
@@ -5709,7 +5640,7 @@ export default function App() {
           )}
         </aside>
       )}
-      {devToolsEnabled && !devToolsVisible && (
+      {!showUpdates && devToolsEnabled && !devToolsVisible && (
         <button
           className="dev-tools__restore"
           data-testid="dev-tools-open"
@@ -5722,15 +5653,16 @@ export default function App() {
         <button
           className="brand"
           onClick={showGlobe}
+          data-testid="globe-open"
           aria-label={t("View the globe")}
         >
           <span className="brand__mark">
             <HecateMark />
           </span>
-          <span>{t("Hecate")}</span>
+          <span className="brand__name">{summaryCity?.name ?? t("Hecate")}</span>
         </button>
         <div className="topbar-account">
-          {isSyncConfigured && authReady && (
+          {isSyncConfigured && authReady && ((citiesExpanded && isCityScale) || (tourTarget === "map-leaderboard-open" && tourVisible)) && (
             <MapLeaderboardButton
               key={accountUserId ?? "guest"}
               userId={accountUserId}
@@ -5740,26 +5672,20 @@ export default function App() {
             />
           )}
           <button
-            className="avatar-button"
+            className={showSignIn ? "avatar-button avatar-button--sign-in" : "avatar-button"}
             type="button"
             onClick={() => {
               setGlobalMilestonesOpen(false);
-              setSyncInitialIntent("signin");
-              setSyncOpen(true);
+              openSignIn();
             }}
-            aria-label={t("Account and sync")}
+            aria-label={showSignIn ? t("Sign in") : t("Account and sync")}
             data-testid="account-open"
           >
             <UserIcon size={19} />
+            {showSignIn && t("Sign in")}
           </button>
         </div>
       </header>
-
-      {accountUserId && !isCityScale && !accountDataLoading && (
-        <div className="zoom-hint">
-          <span />  {t("Zoom closer to reveal discoveries")}
-        </div>
-      )}
 
       {favoritePlacementActive && (
         <div className="favorite-placement-hint" role="status">
@@ -5804,7 +5730,7 @@ export default function App() {
           <strong>{t("Still recording?")}</strong>
           <p>{t("If you're done exploring near this spot, you can stop recording. Your recording will continue until you stop it.")}</p>
           <div>
-            <button type="button" onClick={() => void toggleTracking()}>{t("Stop recording")}</button>
+            <button type="button" onClick={() => { setInactivityPrompt(false); setMapSheet("finish"); }}>{t("Stop recording")}</button>
             <button type="button" onClick={() => setInactivityPrompt(false)}>{t("Keep recording")}</button>
           </div>
         </aside>
@@ -5883,7 +5809,7 @@ export default function App() {
 
       </div>
 
-      {tracking !== "tracking" &&
+      {!routePlannerOpen && tracking !== "tracking" &&
         tracking !== "requesting" &&
         (locationDisplayStatus === "denied" ||
           locationDisplayStatus === "unavailable") && (
@@ -5891,15 +5817,7 @@ export default function App() {
           type="button"
           className={`location-status location-status--${locationDisplayStatus}`}
           disabled={locationDisplayStatus !== "denied"}
-          onClick={() => {
-            void openLocationSettings().catch((error: Error) => {
-              console.warn("Could not open location settings", { error: errorDiagnostic(error) });
-              setLocationSettingsError(
-                t("Could not open Settings. Enable location for Hecate in device Settings."),
-              );
-              setLocationPermissionToastVisible(true);
-            });
-          }}
+          onClick={showLocationSettings}
           aria-live="polite"
           aria-label={locationStatusText}
         >
@@ -5908,58 +5826,90 @@ export default function App() {
         </button>
       )}
 
+      {globeView && accountUserId && mapReadyGeneration > 0 && historyLoaded && journeyHistory.length > 0 && (
+        <DiscoveryGlobe
+          key={mapReadyGeneration}
+          mapRef={mapRef}
+          cities={exploredCities}
+          distance={discoveryDistance}
+          journeys={journeyHistory.length}
+          onSelect={focusDiscoveredCity}
+        />
+      )}
       <nav
         ref={mapActionsRef}
-        className={`map-actions${routePlannerOpen ? " map-actions--route-planner" : ""}${routePlannerOpen && compactMapActions ? " map-actions--compact" : ""}`}
+        className={`map-actions${globeView ? " map-actions--globe" : ""}${routePlannerOpen ? " map-actions--route-planner" : ""}${routePlannerOpen && compactMapActions ? " map-actions--compact" : ""}`}
         aria-label={t("Map controls")}
       >
-        <button
-          type="button"
-          className={routePlannerOpen ? "active" : ""}
-          data-testid="route-planner-open"
-          aria-label={t("Plan a discovery route")}
-          aria-pressed={routePlannerOpen}
-          onClick={() => {
-            selectionHaptic();
-            if (simulationRouteRef.current) clearRouteDestination();
-            if (routePlannerOpen) clearPlannedRoute();
-            else {
-              setRoutePlannerOpen(true);
-            }
-            setFavoritePlacementActive(false);
-            setFavoriteDraft(null);
-            setHighlightedRoutePoints([]);
-            setHighlightedNewGroundSegments([]);
-            setSelectedFavoritePlaceId(null);
-            suspendFollowCamera();
-            if (journeyExpandedRef.current) settleJourneySheet(false);
-          }}
-        >
-          <RouteIcon size={21} />
-        </button>
-        {accountUserId && (
+        {!globeView && <div className="map-action-group">
           <button
-            className={favoritePlacementActive ? "active" : ""}
             type="button"
+            className={routePlannerOpen ? "active" : ""}
+            data-testid="route-planner-open"
+            aria-label={t("Plan a discovery route")}
+            aria-pressed={routePlannerOpen}
             onClick={() => {
               selectionHaptic();
+              if (simulationRouteRef.current) clearRouteDestination();
               if (routePlannerOpen) clearPlannedRoute();
+              else {
+                setRoutePlannerOpen(true);
+              }
+              setFavoritePlacementActive(false);
               setFavoriteDraft(null);
-              setFavoritePlacementActive((active) => !active);
-              if (journeyExpandedRef.current) settleJourneySheet(false);
+              setHighlightedRoutePoints([]);
+              setHighlightedNewGroundSegments([]);
+              setSelectedFavoritePlaceId(null);
+              suspendFollowCamera();
+              collapseJourneySheet();
             }}
-            aria-label={
-              favoritePlacementActive
-                ? t("Cancel adding a saved place")
-                : t("Save a place")
-            }
-            aria-pressed={favoritePlacementActive}
-            data-testid="save-place-control"
-            title={t("Save a place")}
           >
-            <SaveIcon size={21} />
+            <RouteIcon size={21} />
           </button>
-        )}
+          {accountUserId && !globeView && !routePlannerOpen && !simulationRoute && (
+            <button
+              type="button"
+              data-testid="save-place-control"
+              className={favoritePlacementActive ? "active" : ""}
+              aria-pressed={favoritePlacementActive}
+              aria-label={favoritePlacementActive ? t("Cancel adding a saved place") : t("Save a place")}
+              onClick={() => {
+                selectionHaptic();
+                setFavoritePlacementActive(!favoritePlacementActive);
+                collapseJourneySheet();
+              }}
+            >
+              <SaveIcon size={21} />
+            </button>
+          )}
+        </div>}
+        {!globeView && <div className="map-action-group">
+          {!routePlannerOpen && (
+            <button
+              type="button"
+              data-testid="map-fog"
+              className={mode === "map" ? "fog-control--off active" : ""}
+              aria-label={fogAction}
+              title={fogAction}
+              onClick={() => {
+                selectionHaptic();
+                setMode(mode === "discover" ? "map" : "discover");
+              }}
+            >
+              <FogIcon size={22} struck={mode === "map"} />
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="map-perspective"
+            className={perspectiveView ? "active" : ""}
+            aria-label={t("3D view")}
+            aria-pressed={perspectiveView}
+            onClick={toggleMapPerspective}
+          >
+            <ViewDimensionIcon size={22} dimension="3d" />
+          </button>
+        </div>}
         <button
           className={`location-control${locationControlCentered && mapOrientation === "heading-up" ? " active" : ""}${
             passiveLocationStatus === "requesting" && tracking !== "tracking"
@@ -5974,34 +5924,25 @@ export default function App() {
           data-centered={locationControlCentered}
         >
           {locationControlCentered ? <CompassIcon size={21} /> : <LocateIcon size={21} />}
-        </button>
-        <button
-          onClick={() =>
-            setMode((currentMode) =>
-              currentMode === "discover" ? "map" : "discover",
-            )
-          }
-          aria-label={mode === "discover" ? t("Turn fog off") : t("Turn fog on")}
-          aria-pressed={mode === "discover"}
-          title={mode === "discover" ? t("Turn fog off") : t("Turn fog on")}
-        >
-          <FogIcon size={21} struck={mode === "discover"} />
-        </button>
-        <button
-          className={perspectiveView ? "active" : ""}
-          onClick={toggleMapPerspective}
-          aria-label={
-            perspectiveView ? t("Switch to 2D view") : t("Switch to 3D view")
-          }
-          aria-pressed={perspectiveView}
-          title={perspectiveView ? t("Switch to 2D view") : t("Switch to 3D view")}
-        >
-          <ViewDimensionIcon
-            size={21}
-            dimension={perspectiveView ? "2d" : "3d"}
-          />
+          {globeView && <span>{passiveLocationStatus === "requesting" ? t("Finding your location") : locationControlLabel}</span>}
         </button>
       </nav>
+
+      {mapSheet === "finish" && tracking === "tracking" && (
+        <MapSheet title={t("Finish journey?")} onDismiss={dismissMapSheet}>
+          <div className="exploration-recap__headline">
+            <div><strong>{displayedTimeCounter.text}</strong><span>{t("Duration")}</span></div>
+            <div><strong>{formatDistance(activeWalkDistance)}</strong><span>{t("Travelled")}</span></div>
+          </div>
+          <div className="exploration-recap__actions">
+            <button type="button" data-testid="journey-continue" onClick={dismissMapSheet}>{t("Keep recording")}</button>
+            <button type="button" className="exploration-recap__view" data-testid="journey-finish" onClick={() => {
+              dismissMapSheet();
+              void toggleTracking();
+            }}>{t("Finish journey")}</button>
+          </div>
+        </MapSheet>
+      )}
 
       {favoriteDraft && (
         <FavoritePlaceEditor
@@ -6033,46 +5974,26 @@ export default function App() {
             });
             setRoutePlannerOpen(true);
             suspendFollowCamera();
-            if (journeyExpandedRef.current) settleJourneySheet(false);
+            collapseJourneySheet();
           }}
         />
       )}
 
-      {(isCityScale || activeNavigationRoute) && !routePlannerOpen && !simulationRoute && (
-        <section
-          ref={journeyCardRef}
+      {accountUserId && (isCityScale || activeNavigationRoute || showActiveJourneyMetrics || walkFinalizing) && !routePlannerOpen && !simulationRoute && (
+        <BottomSheet
           className={`journey-card${activeNavigationRoute ? " journey-card--navigating" : ""}`}
-          data-testid="journey-drawer"
-          onPointerDown={beginJourneyDrag}
-          onPointerMove={moveJourneyDrag}
-          onPointerUp={endJourneyDrag}
-          onPointerCancel={cancelJourneyDrag}
-          onClickCapture={suppressClickAfterJourneyDrag}
-        >
-          {nativeApp && (
-            <div
-              className="journey-card__system-gesture-guard"
-              aria-hidden="true"
-              onPointerDown={(event) => event.stopPropagation()}
-            />
-          )}
-          <div className="journey-card__header">
-            <button
-              type="button"
-              className="journey-card__handle"
-              data-testid="journey-expand"
-              aria-label={citiesExpanded ? t("Collapse journey stats") : t("Expand journey stats")}
-              aria-expanded={citiesExpanded}
-              onClick={() => settleJourneySheet(!journeyExpandedRef.current)}
-            >
-              <span />
-            </button>
-            <div
-              className={`journey-card__summary${showActiveJourneyMetrics ? " journey-card__summary--tracking" : ""}`}
-            >
-              <div className="eyebrow">
-                {showActiveJourneyMetrics ? t("Exploring…") : t("Your discovery")}
-              </div>
+          controls={mapActionsRef}
+          native={nativeApp}
+          detent={journeyDetent}
+          onChange={setJourneyDetent}
+          header={<>
+            <div className="journey-card__summary">
+              {!showActiveJourneyMetrics && <div className="eyebrow">{t("Your discovery")}</div>}
+              {showActiveJourneyMetrics && (offline || weakGps || !nativeApp) && (
+                <div className="tracking-notice" role="status" data-testid="recording-status">
+                  {[weakGps && t("Weak GPS signal"), offline && t("Recording offline"), !nativeApp && t("Keep screen on")].filter(Boolean).join(" · ")}
+                </div>
+              )}
               <div className="discovery-metrics">
                 {showActiveJourneyMetrics ? (
                   <div
@@ -6080,31 +6001,33 @@ export default function App() {
                     aria-label={t("Current walk progress")}
                   >
                     <div>
-                      <JourneyCounterValue display={displayedDistanceCounter} />
-                      <span>{t("this walk")}</span>
-                    </div>
-                    <div>
                       <JourneyCounterValue
                         display={displayedNewGroundCounter}
                       />
-                      <span>{t("new area")}</span>
+                      <span>{t("New ground short")}</span>
+                    </div>
+                    <div>
+                      <JourneyCounterValue display={displayedDistanceCounter} />
+                      <span>{t("Distance")}</span>
                     </div>
                     <div>
                       <strong
                         className="active-journey-value"
+                        data-long={displayedTimeCounter.text.length > 5}
                         aria-label={displayedTimeCounter.label}
                       >
                         {displayedTimeCounter.text}
                       </strong>
-                      <span>{t("time")}</span>
+                      <span className="tracking-notice" role="group" aria-label={nativeApp ? t("Discovering in background") : undefined}>
+                        <span />{t("Duration")}
+                      </span>
                     </div>
                   </div>
                 ) : showFirstDiscoveryHint ? (
                   <div className="first-discovery-hint" role="status">
                     <strong>{t("Ready to explore?")}</strong>
-                    <span>{t("Tap play and start walking.")}</span>
                   </div>
-                ) : accountUserId ? (
+                ) : (
                   <>
                     <div className="distance">
                       {currentCityDistance === null ? "—" : formatDistance(currentCityDistance)}
@@ -6112,7 +6035,8 @@ export default function App() {
                     {summaryCity && (
                       <button
                         className="city-progress"
-                        onClick={() => setCoverageInfoOpen(true)}
+                        data-testid="coverage-open"
+                        onClick={() => setMapSheet("coverage")}
                         aria-label={t("Explain discovery percentage for {{value0}}", { value0: summaryCity.name })}
                       >
                         <strong>{discoveryLabel}</strong>
@@ -6123,15 +6047,18 @@ export default function App() {
                       </button>
                     )}
                   </>
-                ) : (
-                  <p className="discovery-sign-in">{t("Sign in to start tracking")}</p>
                 )}
               </div>
             </div>
             <button
               data-testid="journey-control"
-              className={`discovery-control discovery-control--${tracking}`}
-              onClick={toggleTracking}
+              className={`discovery-control discovery-control--${tracking}${!showActiveJourneyMetrics && !walkFinalizing && tracking !== "requesting" ? " discovery-control--label" : ""}`}
+              onClick={() => {
+                if (tracking === "tracking") {
+                  selectionHaptic();
+                  setMapSheet("finish");
+                } else void toggleTracking();
+              }}
               onPointerDown={(event) => event.stopPropagation()}
               disabled={
                 !authReady ||
@@ -6140,53 +6067,34 @@ export default function App() {
                 walkFinalizing ||
                 Boolean(journeySaveError)
               }
-              aria-label={
-                !accountUserId
-                  ? t("Sign in to start discovering")
-                  : tracking === "tracking"
-                    ? t("Stop discovering")
-                    : walkFinalizing
-                      ? t("Finishing your discovery")
-                      : tracking === "requesting"
-                        ? t("Finding your location")
-                        : t("Start discovering")
-              }
-              title={
-                !accountUserId
-                  ? t("Sign in to discover")
-                  : tracking === "tracking"
-                    ? t("Stop discovering")
-                    : walkFinalizing
-                      ? t("Finishing your discovery")
-                      : t("Start discovering")
-              }
+              aria-label={tracking === "tracking" ? t("Finish journey") : walkFinalizing ? t("Finishing your discovery") :
+                tracking === "requesting" ? t("Finding your location") : t("Start journey")}
             >
               {tracking === "tracking" ? (
                 <span className="stop-square" />
               ) : tracking === "requesting" || walkFinalizing ? (
                 <span className="control-spinner" />
               ) : (
-                <span className="play-triangle" />
+                <><span className="play-triangle" />{t("Start")}</>
               )}
             </button>
-          </div>
+          </>}
+        >
           {navigationGuidance}
-          {tracking === "tracking" && (
-            <div className="tracking-notice">
-              <span />
-              {nativeApp
-                ? t("Discovering in background")
-                : t("Keep this page open and your screen on")}
-            </div>
-          )}
           <JourneyDetails
+            returnHighlight={drawerReturnHighlight}
+            onHighlightEnd={() => setDrawerReturnHighlight(null)}
+            historyLoaded={historyLoaded}
+            syncNotice={syncNotice}
+            healthSource={healthPreference?.enabled ? healthPreference.source : null}
+            activeStartedAt={showActiveJourneyMetrics && activeWalkRef.current ? activeWalkRef.current.startedAt : null}
+            healthVisible={healthVisible}
             journeys={journeyHistory}
-            onJourneyDayOpen={day => {
+            onRecap={openJourneyRecap}
+            onHistoryOpen={() => {
               setJourneyPanelOrigin("drawer");
-              setJourneyHistoryFilters({ weekStart: journeyWeekStart(day), selectedDay: day });
               setJourneyHistoryOpen(true);
             }}
-            accountUserId={accountUserId}
             expanded={citiesExpanded}
             todayDiscoveryDistance={discoveryProgress.todayDiscoveryDistance}
             todayTravelledDistance={discoveryProgress.todayTravelledDistance}
@@ -6204,137 +6112,101 @@ export default function App() {
               setGlobalMilestonesOpen(true);
             }}
           />
-        </section>
+        </BottomSheet>
       )}
 
-      {coverageInfoOpen && summaryCity && (
-        <div
-          className="coverage-backdrop"
-          onClick={() => setCoverageInfoOpen(false)}
-        >
-          <section
-            className="coverage-sheet"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="coverage-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <button
-              className="coverage-sheet__close"
-              onClick={() => setCoverageInfoOpen(false)}
-              aria-label={t("Close explanation")}
-            >
-              <XIcon size={19} />
-            </button>
-            <div className="eyebrow">{t("City discovery")}</div>
-            <h2 id="coverage-title">{t("{{value0}} of {{value1}}", { value0: discoveryLabel, value1: summaryCity.name })}</h2>
-            <p>{t("app.cityDiscoveryExplanation", { city: summaryCity.name })}</p>
-            <div className="coverage-sheet__source">
-              <span />  {t("Municipal boundary from OpenStreetMap")} </div>
-          </section>
-        </div>
+      {mapSheet === "coverage" && summaryCity && (
+        <MapSheet title={t("{{value0}} of {{value1}}", { value0: discoveryLabel, value1: summaryCity.name })} onDismiss={dismissMapSheet}>
+          {viewCenter && <NeighborhoodProgress cells={cells} center={viewCenter} />}
+          <p>{t("app.cityDiscoveryExplanation", { city: summaryCity.name })}</p>
+          <div className="coverage-sheet__source">
+            <span />  {t("Municipal boundary from OpenStreetMap")} </div>
+        </MapSheet>
       )}
-      <div
-        aria-hidden={
-          journeyHistoryOpen ||
-          globalMilestonesOpen ||
-          savedPlacesOpen ||
-          citiesOpen ||
-          achievementsOpen ||
-          undefined
+      <SyncSheet
+        healthPreference={healthPreference}
+        open={syncOpen}
+        mapRewards={mapRewards}
+        highlightedMapReward={highlightedMapReward}
+        onRequiredAchievementOpen={id => {
+          setHighlightedMapReward(null);
+          setHighlightedAchievementId(id);
+          setAchievementsOpen(true);
+        }}
+        onSelectMapReward={selectMapReward}
+        onViewMapReward={viewMapReward}
+        initialAuthIntent={syncInitialIntent}
+        onClose={closeProfileDialog}
+        onLeaderboardOpen={() => openLeaderboard(accountUserId ? { view: "board", cityName: null } : { view: "ranking" })}
+        onFeedbackOpen={() => setFeedbackOpen(true)}
+        onTourOpen={() => {
+          setSyncOpen(false);
+          collapseJourneySheet();
+          tour.restart();
+        }}
+        reminderEnabled={reminderEnabled}
+        reminderMotionError={reminderMotionError}
+        reminderMotionAllowed={reminderMotionAllowed}
+        notificationPermissionReady={notificationPermissionReady}
+        keyboardInset={keyboardInset}
+        journeyCount={discoveryProgress.walkingStats.walkCount}
+        discoveryDistance={discoveryProgress.discoveryDistance}
+        travelledDistance={discoveryProgress.travelledDistance}
+        discoveredCityCount={cityProgresses.length}
+        earnedAchievementCount={earnedAchievementIds.length}
+        achievementCount={achievementEvaluations.length}
+        favoritePlaces={favoritePlaces}
+        onReminderChange={updateReminderEnabled}
+        activityNotificationPreferences={activityNotificationPreferences}
+        onActivityNotificationChange={updateActivityNotificationPreference}
+        onStreakReminderTimeChange={(time) =>
+          updateReminderTime("streakReminderTime", time)
         }
-        inert={
-          journeyHistoryOpen ||
-          globalMilestonesOpen ||
-          savedPlacesOpen ||
-          citiesOpen ||
-          achievementsOpen ||
-          undefined
+        onDiscoveredAreaRemindersChange={updateDiscoveredAreaReminders}
+        onDiscoveryReminderDurationChange={(minutes) =>
+          updateReminderDuration("discoveryReminderMinutes", minutes)
         }
-      >
-        <SyncSheet
-          open={syncOpen}
-          mapRewards={mapRewards}
-          highlightedMapReward={highlightedMapReward}
-          onRequiredAchievementOpen={id => {
-            setHighlightedMapReward(null);
-            setHighlightedAchievementId(id);
-            setAchievementsOpen(true);
-          }}
-          onSelectMapReward={selectMapReward}
-          onViewMapReward={viewMapReward}
-          returnHighlight={profileReturnHighlight}
-          onReturnHighlightEnd={() => setProfileReturnHighlight(null)}
-          initialAuthIntent={syncInitialIntent}
-          onClose={closeProfileDialog}
-          onLeaderboardOpen={() => openLeaderboard({ view: "board", cityName: null })}
-          onFeedbackOpen={() => setFeedbackOpen(true)}
-          onTourOpen={() => {
-            setSyncOpen(false);
-            settleJourneySheet(false);
-            tour.restart();
-          }}
-          reminderEnabled={reminderEnabled}
-          reminderMotionError={reminderMotionError}
-          reminderMotionAllowed={reminderMotionAllowed}
-          notificationPermissionReady={notificationPermissionReady}
-          keyboardInset={keyboardInset}
-          travelledDistance={discoveryProgress.travelledDistance}
-          discoveredCityCount={cityProgresses.length}
-          earnedAchievementCount={earnedAchievementIds.length}
-          achievementCount={achievementEvaluations.length}
-          favoritePlaces={favoritePlaces}
-          onReminderChange={updateReminderEnabled}
-          activityNotificationPreferences={activityNotificationPreferences}
-          onActivityNotificationChange={updateActivityNotificationPreference}
-          onStreakReminderTimeChange={(time) =>
-            updateReminderTime("streakReminderTime", time)
-          }
-          onDiscoveredAreaRemindersChange={updateDiscoveredAreaReminders}
-          onDiscoveryReminderDurationChange={(minutes) =>
-            updateReminderDuration("discoveryReminderMinutes", minutes)
-          }
-          onInactivityReminderDurationChange={(minutes) =>
-            updateReminderDuration("inactivityReminderMinutes", minutes)
-          }
-          onDailyReminderTimeChange={(time) =>
-            updateReminderTime("dailyReminderTime", time)
-          }
-          onAllNotificationsChange={updateAllNotifications}
-          onGpxImport={importGpxFile}
-          onShowGpxImport={showImportedRoutesOnMap}
-          onShowGpxImportRoute={showRouteById}
-          onWalkingStatsOpen={() => {
-            setJourneyPanelOrigin("profile");
-            setGlobalMilestonesOpen(true);
-          }}
-          onJourneyHistoryOpen={() => {
-            setJourneyPanelOrigin("profile");
-            setJourneyHistoryOpen(true);
-          }}
-          onCitiesOpen={() => {
-            setCitiesOpen(true);
-          }}
-          onAchievementsOpen={() => {
-            setHighlightedMapReward(null);
-            setHighlightedAchievementId(null);
-            setAchievementsOpen(true);
-          }}
-          onSavedPlacesOpen={() => {
-            setSavedPlacesOpen(true);
-          }}
-        />
-      </div>
+        onInactivityReminderDurationChange={(minutes) =>
+          updateReminderDuration("inactivityReminderMinutes", minutes)
+        }
+        onDailyReminderTimeChange={(time) =>
+          updateReminderTime("dailyReminderTime", time)
+        }
+        onAllNotificationsChange={updateAllNotifications}
+        onGpxImport={importGpxFile}
+        onShowGpxImport={showImportedRoutesOnMap}
+        onShowGpxImportRoute={showRouteById}
+        onWalkingStatsOpen={() => {
+          setJourneyPanelOrigin("profile");
+          setGlobalMilestonesOpen(true);
+        }}
+        onJourneyHistoryOpen={() => {
+          setJourneyPanelOrigin("profile");
+          setJourneyHistoryOpen(true);
+        }}
+        onCitiesOpen={() => {
+          setCitiesOpen(true);
+        }}
+        onAchievementsOpen={() => {
+          setHighlightedMapReward(null);
+          setHighlightedAchievementId(null);
+          setAchievementsOpen(true);
+        }}
+        onSavedPlacesOpen={() => {
+          setSavedPlacesOpen(true);
+        }}
+      />
       <GlobalMilestonesSheet
+        onRecap={openJourneyRecap}
+        journeys={journeyHistory}
         open={Boolean(accountUserId && globalMilestonesOpen)}
         discoveryDistance={discoveryProgress.discoveryDistance}
         travelledKm={discoveryProgress.travelledDistance}
         walkingStats={discoveryProgress.walkingStats}
         discoveredCityCount={cityProgresses.length}
-        backLabel={t("Back to profile")}
+        backLabel={journeyPanelOrigin === "drawer" ? t("Back to journey") : t("Back to profile")}
         onBack={() => {
-          setSyncOpen(true);
-          setProfileReturnHighlight(journeyPanelOrigin === "drawer" ? "stats" : null);
+          if (journeyPanelOrigin === "drawer") setDrawerReturnHighlight("stats");
           setGlobalMilestonesOpen(false);
         }}
         onClose={closeProfileDialog}
@@ -6380,74 +6252,87 @@ export default function App() {
         onBack={() => setAchievementsOpen(false)}
         onClose={closeProfileDialog}
       />
-      {journeyHistoryOpen && <JourneyHistory backLabel={t("Back to profile")} journeys={journeyHistory} loading={!historyLoaded} filters={journeyHistoryFilters} onFiltersChange={setJourneyHistoryFilters} onBack={() => {
-        setSyncOpen(true);
-        setProfileReturnHighlight(journeyPanelOrigin === "drawer" ? "history" : null);
+      {journeyHistoryOpen && <JourneyHistory onRecap={openJourneyRecap} backLabel={journeyPanelOrigin === "drawer" ? t("Back to journey") : t("Back to profile")} journeys={journeyHistory} loading={!historyLoaded} filters={journeyHistoryFilters} onFiltersChange={setJourneyHistoryFilters} onBack={() => {
+        if (journeyPanelOrigin === "drawer") setDrawerReturnHighlight("history");
         setJourneyHistoryOpen(false);
       }} onClose={closeProfileDialog} onShowMap={journey => {
         showCompletedJourneyOnMap(journey.points, journey.newGroundSegments);
         setJourneyHistoryOpen(false);
       }} />}
       {explorationSummary && (
-        <div className="exploration-recap-backdrop" role="presentation" onClick={event => { if (event.target === event.currentTarget) setExplorationSummary(null); }}>
+        <SheetDialog className="exploration-recap-backdrop" labelledBy="exploration-recap-title" onDismiss={() => setExplorationSummary(null)}>
           <section
             className="exploration-recap"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="exploration-recap-title"
           >
-            <div className="eyebrow">{t("Exploration complete")}</div>
-            <h2 id="exploration-recap-title">{t(Math.round(explorationSummary.newGroundKm * 1000) > 0 ? "You made new ground yours." : "Journey recap")}</h2>
-            <div className="exploration-recap__map">
-              <DiscoveryMap
-                reward={mapRewards.selected}
-                navigationFollowing={false}
-                mode="discover"
-                points={recapDiscoveryPoints}
-                cells={cells}
-                highlightedPoints={explorationSummary.route.points}
-                highlightedNewGroundSegments={explorationSummary.route.newGroundSegments}
-                onZoomChange={onPreviewZoomChange}
-                mapRef={previewMapRef}
-                initialBounds={[
-                  [explorationSummary.route.bounds.west, explorationSummary.route.bounds.south],
-                  [explorationSummary.route.bounds.east, explorationSummary.route.bounds.north],
-                ]}
-              />
+            <div className="exploration-recap__meta">
+              <div className="eyebrow">{explorationSummary.cityName || t("Journey recap")}</div>
+              <time dateTime={new Date(explorationSummary.startedAt).toISOString()}>
+                {formatJourneyPeriod(explorationSummary.startedAt, explorationSummary.finishedAt)}
+              </time>
             </div>
-            <MapHighlightLegend reward={mapRewards.selected} points={explorationSummary.route.points} newGroundSegments={explorationSummary.route.newGroundSegments} />
-            <div className="exploration-recap__headline" data-testid="guide-recap">
-              <div><strong>{formatDistance(explorationSummary.newGroundKm)}</strong><span>{t("New ground")}</span></div>
-              <div><strong>{formatDistance(explorationSummary.travelledKm)}</strong><span>{t("Travelled")}</span></div>
-            </div>
+            <h2 id="exploration-recap-title" tabIndex={-1} data-testid="guide-recap">
+              {Math.round(explorationSummary.newGroundKm * 1000) > 0
+                ? <>+{formatDistance(explorationSummary.newGroundKm)} <small>{t("New ground")}</small></>
+                : t("Exploration complete")}
+            </h2>
+            <JourneyRecapMap
+              firstStreet={recapRecord?.kind === "first" ? recapRecord.point : null}
+              reward={mapRewards.selected}
+              route={explorationSummary.route}
+              points={recapDiscoveryPoints}
+              cells={cells}
+              newGroundKm={explorationSummary.newGroundKm}
+              travelledKm={explorationSummary.travelledKm}
+              duration={journeyTimeCounter(explorationSummary.finishedAt - explorationSummary.startedAt).text}
+            />
             <ContextualGuide topic="recap" />
-            <div className="exploration-recap__insights">
-              {Math.round(explorationSummary.newGroundKm * 1000) > 0 && explorationSummary.travelledKm > 0 && (
-                <span>{t("{{value0}} % of this walk was new ground", { value0: Math.round(
-                  (explorationSummary.newGroundKm /
-                      explorationSummary.travelledKm) *
-                      100,
-                ) })}</span>
-              )}
-              <span className="exploration-recap__date">{formatJourneyPeriod(explorationSummary.startedAt, explorationSummary.finishedAt)}</span>
-            </div>
+            {recapRecord?.kind === "level" && (
+              <strong className="recap-record">
+                <WorldMilestoneIcon icon={recapRecord.level.icon} />
+                {worldLevelLabel(recapRecord.level)} · {recapRecord.level.title}
+              </strong>
+            )}
+            {recapRecord?.kind === "best" && <strong className="recap-record">✦ {t("Most new ground")}</strong>}
+            {recapRecord?.kind === "city" && <strong className="recap-record">✦ {t("New city discovered")}</strong>}
             <dl className="exploration-recap__details">
-              <div><dt>{t("Duration")}</dt><dd>{formatElapsedDuration(explorationSummary.finishedAt - explorationSummary.startedAt)}</dd></div>
+              <div><dt>{t("Travelled")}</dt><dd>{formatDistance(explorationSummary.travelledKm)}</dd></div>
+              <div><dt>{t("Duration")}</dt><dd>{journeyTimeCounter(explorationSummary.finishedAt - explorationSummary.startedAt).text}</dd></div>
+              <div><dt>{t("New ground")}</dt><dd>{explorationSummary.travelledKm > 0
+                ? formatNumber(Math.min(100, explorationSummary.newGroundKm / explorationSummary.travelledKm * 100), 0) + "%"
+                : "—"}</dd></div>
             </dl>
+            {healthPreference && explorationSummary.route.points[0].achievementEligible !== false &&
+              !explorationSummary.walkId.startsWith("dev-") && (
+              healthPreference.enabled
+                ? <JourneyHealth key={explorationSummary.walkId} startedAt={explorationSummary.startedAt}
+                  finishedAt={explorationSummary.finishedAt} visible={healthVisible} source={healthPreference.source} />
+                : <HealthSetting preference={healthPreference} />
+            )}
+            {explorationSummary.cityProgress && (
+              <div className="exploration-recap__progress">
+                <strong>{explorationSummary.cityName}</strong>
+                <span>{formatDiscoveryPercentage(explorationSummary.cityProgress.after, false)}</span>
+                <progress aria-label={t("City discovery")} max={100} value={explorationSummary.cityProgress.after} />
+              </div>
+            )}
+            {(offline || waitingForUpload) && pendingWalkIds.includes(explorationSummary.walkId) && (
+              <p role="status" data-testid="recap-sync" className="journey-sync">{syncNotice}</p>
+            )}
             <div className="exploration-recap__actions">
-              <button type="button" data-testid="recap-close" onClick={() => setExplorationSummary(null)}>{t("Done")}</button>
+              <button type="button" data-swipe-back data-testid="recap-close" onClick={() => setExplorationSummary(null)}>{t("Done")}</button>
               <button
                 className="exploration-recap__view"
                 type="button"
                 data-testid="recap-view-on-map"
                 onClick={() => {
+                  closeProfileDialog();
                   showCompletedJourneyOnMap(explorationSummary.route.points, explorationSummary.route.newGroundSegments);
                   setExplorationSummary(null);
                 }}
               >{t("View on map")}</button>
             </div>
           </section>
-        </div>
+        </SheetDialog>
       )}
       {feedbackOpen && accountUserId && (
         <FeedbackForm
@@ -6455,37 +6340,27 @@ export default function App() {
           userId={accountUserId}
           accountEmail={accountUserEmail}
           keyboardInset={keyboardInset}
-          onClose={() => setFeedbackOpen(false)}
+          onBack={() => setFeedbackOpen(false)}
+          onClose={() => {
+            setFeedbackOpen(false);
+            closeProfileDialog();
+          }}
         />
       )}
+      {revealedMap && <MapRewardReveal reward={revealedMap} onSelectMapReward={selectMapReward} onDismiss={() => setRevealedMap(null)} />}
       {activeAchievementCelebration && !explorationSummary && (
         <AchievementCelebration
           key={activeAchievementCelebration.id}
           onSelectMapReward={selectMapReward}
           onViewMapReward={viewMapReward}
           achievement={activeAchievementCelebration}
-          remaining={Math.max(0, achievementCelebrations.length - 1)}
+          progressText={achievementEvaluations.find(item => item.earned && item.definition.id === activeAchievementCelebration.id)?.progressText}
           onDismiss={() => {
-            if (achievementTestPreview) {
-              setAchievementTestPreview(null);
-              return;
+            if (achievementTestPreview) setAchievementTestPreview(null);
+            else if (selectedUnlock) {
+              dismissUnlock(selectedUnlock);
+              setSelectedUnlock(null);
             }
-            if (accountUserId)
-              dismissAchievementUnlock(
-                accountUserId,
-                activeAchievementCelebration.id,
-              );
-            if (accountUserId)
-              void acknowledgeAchievementUnlock(
-                accountUserId,
-                activeAchievementCelebration.id,
-              ).catch((error) =>
-                console.warn(
-                  "Could not sync achievement acknowledgement",
-                  errorDiagnostic(error),
-                ),
-              );
-            setAchievementCelebrations((current) => current.slice(1));
           }}
         />
       )}

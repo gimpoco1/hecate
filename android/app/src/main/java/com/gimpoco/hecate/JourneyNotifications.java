@@ -85,8 +85,9 @@ final class JourneyNotifications {
     }
 
     private String metricsLabel(JourneyState state) {
-        return state.distanceLabel(locale()) + " " + text(state.finishedAt() == null ? R.string.journey_walk : R.string.journey_walked) +
-            (state.newGroundMeters() == null ? "" : String.format(locale(), " · +%.0f m ", state.newGroundMeters()) + text(R.string.journey_new_area));
+        String travelled = state.distanceLabel(locale()) + " " + text(state.finishedAt() == null ? R.string.journey_walk : R.string.journey_walked);
+        if (state.newGroundMeters() == null) return travelled;
+        return String.format(locale(), "+%.0f m ", state.newGroundMeters()) + text(R.string.journey_new_area) + " · " + travelled;
     }
 
     String appearance() { return preferences.getString("appearance", "system"); }

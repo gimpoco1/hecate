@@ -48,8 +48,8 @@ type CompositeProgram = {
 };
 
 const FOG_LAYER_ID = "hecate-discovery-fog";
-const FOG_TRANSITION_MS = 450;
-const LIQUID_SETTLE_MS = 1_800;
+const FOG_TRANSITION_MS = 300;
+const LIQUID_SETTLE_MS = 720;
 const MAX_FOG_RADIUS_SCALE = 3;
 const FOG_BUCKET_ZOOM = 12;
 const FOG_BUCKET_COUNT = 2 ** FOG_BUCKET_ZOOM;
@@ -426,7 +426,7 @@ void main() {
   vec2 mask = texture(u_mask, v_uv).rg;
   float proximity = mask.r;
   float distanceInRadii = (1.0 - proximity) * 3.0;
-  float revealed = 1.0 - smoothstep(1.0, 1.18, distanceInRadii);
+  float revealed = 1.0 - smoothstep(0.94, 1.30, distanceInRadii);
   float fogAlpha = mix(0.97, 0.98, u_monochrome) * u_fog_opacity * (1.0 - revealed);
 
   // Separate, antialiased bands avoid the wrapped derivatives of repeating contour lines.
@@ -436,7 +436,7 @@ void main() {
     float index = float(ring);
     float radius = 1.12 + index * 0.13;
     float band = 1.0 - smoothstep(0.006, 0.006 + edgeWidth, abs(distanceInRadii - radius));
-    edgeContours = max(edgeContours, band * mix(0.24, 0.08, index / 4.0));
+    edgeContours = max(edgeContours, band * mix(0.16, 0.04, index / 4.0));
   }
   float contourAlpha = edgeContours * u_fog_opacity * smoothstep(11.0, 13.0, u_zoom);
   float edgeHazeAlpha =
@@ -444,11 +444,11 @@ void main() {
     mix(0.08, 0.14, u_dark_mode) * u_fog_opacity;
   float glowAlpha =
     (1.0 - smoothstep(0.0, 0.24, abs(distanceInRadii - 0.98))) *
-    mix(0.16, 0.32, u_dark_mode) * u_fog_opacity;
+    mix(0.27, 0.32, u_dark_mode) * u_fog_opacity;
 
-  vec3 fogColor = mix(vec3(0.855, 0.878, 0.855), vec3(0.075, 0.115, 0.175), u_dark_mode);
-  vec3 edgeHazeColor = mix(vec3(0.490, 0.541, 0.510), vec3(0.58, 0.72, 0.43), u_dark_mode);
-  vec3 contourColor = mix(vec3(0.259, 0.318, 0.290), vec3(0.35, 0.46, 0.60), u_dark_mode);
+  vec3 fogColor = mix(vec3(0.897, 0.906, 0.832), vec3(0.075, 0.115, 0.175), u_dark_mode);
+  vec3 edgeHazeColor = mix(vec3(0.38, 0.55, 0.41), vec3(0.58, 0.72, 0.43), u_dark_mode);
+  vec3 contourColor = mix(vec3(0.18, 0.34, 0.27), vec3(0.35, 0.46, 0.60), u_dark_mode);
   vec3 glowColor = mix(vec3(0.745, 0.878, 0.290), vec3(0.74, 0.89, 0.49), u_dark_mode);
   if (u_monochrome > 0.5) {
     fogColor = vec3(0.66);
@@ -474,9 +474,9 @@ void main() {
   float lineDistance = abs(fract(levels + 0.5) - 0.5);
   float lineWidth = max(fwidth(levels), 0.006);
   float patternVisibility = mix(0.45, 1.0, smoothstep(11.0, 14.0, u_zoom)) * (1.0 - smoothstep(16.5, 18.0, u_zoom));
-  float terrainLine = 1.0 - smoothstep(lineWidth, lineWidth * 3.0, lineDistance);
-  fogColor = mix(fogColor, contourColor, terrainLine * patternVisibility * 0.07);
-  fogColor += (elevation - 0.5) * 0.035 * smoothstep(10.0, 13.0, u_zoom);
+  float terrainLine = 1.0 - smoothstep(0.0, lineWidth * 1.65, lineDistance);
+  fogColor = mix(fogColor, contourColor, terrainLine * patternVisibility * 0.11);
+  fogColor += (elevation - 0.5) * 0.075 * smoothstep(10.0, 13.0, u_zoom);
   vec3 color = fogColor * fogAlpha;
   float alpha = fogAlpha;
   color = edgeHazeColor * edgeHazeAlpha + color * (1.0 - edgeHazeAlpha);
@@ -557,6 +557,7 @@ export class DiscoveryFogLayer implements CustomLayerInterface {
   private transitionFrom: number;
   private transitionTo: number;
   private transitionStartedAt = 0;
+  private readonly reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   private liquidHead: [number, number] | null = null;
   private liquidStartedAt: number | null = null;
 
@@ -597,17 +598,21 @@ export class DiscoveryFogLayer implements CustomLayerInterface {
       nextHead &&
       !coordinatesMatch(previousHead, nextHead)
     ) {
-      this.liquidStartedAt = performance.now();
+      this.revealHead(nextHead);
     }
     this.map?.triggerRepaint();
   }
 
+  private revealHead(point: Coordinate): void {
+    const head = MercatorCoordinate.fromLngLat(point, 0);
+    this.liquidHead = [head.x, head.y];
+    this.liquidStartedAt = this.reducedMotion.matches ? null : performance.now();
+  }
+
   appendRoutePoint(previous: Coordinate | null, point: Coordinate): void {
-    this.appendRevealCoordinates(revealCoordinatesBetween(previous, [point]));
-    const liquidHead = MercatorCoordinate.fromLngLat(point, 0);
-    this.liquidHead = [liquidHead.x, liquidHead.y];
-    if (this.map && previous && !coordinatesMatch(previous, point))
-      this.liquidStartedAt = performance.now();
+    const added = this.appendRevealCoordinates(revealCoordinatesBetween(previous, [point]));
+    if (this.map && added && previous && !coordinatesMatch(previous, point))
+      this.revealHead(point);
     this.map?.triggerRepaint();
   }
 
@@ -616,7 +621,7 @@ export class DiscoveryFogLayer implements CustomLayerInterface {
     if (this.transitionTo === targetOpacity) return;
     const now = performance.now();
     this.modeOpacity = this.currentModeOpacity(now);
-    this.transitionFrom = this.modeOpacity;
+    this.transitionFrom = this.reducedMotion.matches ? targetOpacity : this.modeOpacity;
     this.transitionTo = targetOpacity;
     this.transitionStartedAt = now;
     this.map?.triggerRepaint();

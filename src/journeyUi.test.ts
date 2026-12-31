@@ -1,49 +1,25 @@
 import { describe, expect, it } from "vitest";
-import {
-  journeySheetOffsetPx,
-  isInSystemGestureZone,
-  shouldAllowHeaderGesture,
-  shouldExpandJourneySheet,
-  shouldStartJourneyDrag,
-} from "./journeyUi";
+import { isInSystemGestureZone, releaseDetent } from "./journeyUi";
+
+const heights = { collapsed: 108, half: 460, full: 760 };
 
 describe("journey drawer gesture", () => {
-  it("slides a full-height sheet without resizing its layout", () => {
-    expect(journeySheetOffsetPx(700, 108)).toBe(592);
-    expect(journeySheetOffsetPx(700, 700)).toBe(0);
-    expect(journeySheetOffsetPx(700, 714)).toBe(-14);
+  it("uses the nearest stop after slow drags in either direction", () => {
+    expect(releaseDetent(heights, "collapsed", 230, 0.1)).toBe("collapsed");
+    expect(releaseDetent(heights, "collapsed", 390, 0)).toBe("half");
+    expect(releaseDetent(heights, "full", 500, -0.2)).toBe("half");
+    expect(releaseDetent(heights, "half", 665, 0.2)).toBe("full");
   });
 
-  it("uses the full collapsed drawer except the start/stop control", () => {
-    expect(shouldStartJourneyDrag(false, false, false)).toBe(true);
-    expect(shouldStartJourneyDrag(false, false, true)).toBe(false);
+  it("responds to short flicks and clamps overscroll", () => {
+    expect(releaseDetent(heights, "collapsed", 150, 0.9)).toBe("half");
+    expect(releaseDetent(heights, "half", 420, -0.7)).toBe("collapsed");
+    expect(releaseDetent(heights, "half", 525, 1)).toBe("full");
+    expect(releaseDetent(heights, "full", 790, 1)).toBe("full");
   });
 
-  it("keeps expanded drawer close gestures on the header only", () => {
-    expect(shouldStartJourneyDrag(true, true, false)).toBe(true);
-    expect(shouldStartJourneyDrag(true, false, false)).toBe(false);
-    expect(shouldStartJourneyDrag(true, false, true)).toBe(false);
-  });
-
-  it("reserves the lower half of the header as a no-gesture zone", () => {
-    expect(shouldAllowHeaderGesture(100, 49)).toBe(true);
-    expect(shouldAllowHeaderGesture(100, 50)).toBe(false);
-  });
-
-  it("ignores native gestures that begin by the home indicator", () => {
+  it("reserves the native home indicator", () => {
     expect(isInSystemGestureZone(844, 796)).toBe(true);
     expect(isInSystemGestureZone(844, 795)).toBe(false);
   });
-
-  it("opens a collapsed drawer only for a deliberate upward drag", () => {
-    expect(shouldExpandJourneySheet(false, -40)).toBe(true);
-    expect(shouldExpandJourneySheet(false, -10)).toBe(false);
-    expect(shouldExpandJourneySheet(false, 40)).toBe(false);
-  });
-
-  it("closes an expanded drawer after a deliberate downward drag", () => {
-    expect(shouldExpandJourneySheet(true, 40)).toBe(false);
-    expect(shouldExpandJourneySheet(true, 10)).toBe(true);
-  });
-
 });

@@ -44,6 +44,20 @@ describe("journey recording validation", () => {
     await tracker.stop();
   });
 
+  it("reports poor GPS and recovery without recording the inaccurate fix", async () => {
+    const input = source();
+    const signals: string[] = [];
+    const tracker = createJourneyRecordingTracker(input.tracker, [await barcelona()], signal => signals.push(signal));
+    const points = vi.fn();
+    await tracker.start(points, vi.fn());
+    input.emit({ ...start, accuracy: 80 });
+    input.emit(start);
+    await vi.waitFor(() => expect(points).toHaveBeenCalledWith(start));
+    expect(points).toHaveBeenCalledTimes(1);
+    expect(signals).toEqual(["weak", "usable"]);
+    await tracker.stop();
+  });
+
   it("does not stop when the first fix reports a stale high speed", async () => {
     const input = source();
     const tracker = createJourneyRecordingTracker(input.tracker, [await barcelona()]);

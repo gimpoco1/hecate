@@ -8,7 +8,9 @@ export const DISCOVERY_CELL_ZOOM = 20;
 export const DISCOVERY_RADIUS_M = 35;
 const DISCOVERY_DISTANCE_SAMPLE_M = DISCOVERY_RADIUS_M;
 
-export function distanceKm(a: Coordinate, b: Coordinate) {
+type Position = Coordinate | Pick<Coordinate, "lat" | "lng">;
+
+export function distanceKm(a: Position, b: Position) {
   const toRadians = (value: number) => (value * Math.PI) / 180;
   const dLat = toRadians(b.lat - a.lat);
   const dLng = toRadians(b.lng - a.lng);
@@ -171,7 +173,11 @@ function discoveryJourneyMetricsForFootprints(
       newGroundKmByRegion,
     });
   }
-  return [...metrics.values()];
+  // Synced walks already span the saved interval. Local GPS samples may start late or stop early.
+  return [...metrics.values()].map(journey => {
+    const period = journey.points[0].recordingPeriod;
+    return period ? { ...journey, ...period } : journey;
+  });
 }
 
 /** Per-recording totals using the same new-ground algorithm as the main map. */
@@ -382,4 +388,26 @@ export function metersToPixels(meters: number, latitude: number, zoom: number) {
   const metersPerPixel = Math.cos(clampedLatitude * Math.PI / 180)
     * WEB_MERCATOR_CIRCUMFERENCE_M / (MAP_TILE_SIZE * 2 ** zoom);
   return meters / metersPerPixel;
+}
+
+export const NEIGHBORHOOD_RADIUS_M = 500;
+
+/** Count each revealed footprint cell once, including overlap from outside the circle. */
+export function neighborhoodCoverage(cells: DiscoveryCell[], center: Pick<Coordinate, "lat" | "lng">): number {
+  const radiusKm = NEIGHBORHOOD_RADIUS_M / 1000;
+  const revealed = new Set<string>();
+  let area = 0;
+  for (const cell of cells) {
+    const [lng, lat] = discoveryCellCenter(cell);
+    const reachKm = DISCOVERY_RADIUS_M / 1000 + Math.sqrt(discoveryCellAreaKm2(cell));
+    if (distanceKm(center, { lng, lat }) > radiusKm + reachKm) continue;
+    for (const candidate of discoveryFootprintCells(cell)) {
+      const key = discoveryCellKey(candidate);
+      if (revealed.has(key)) continue;
+      revealed.add(key);
+      const [x, y] = discoveryCellCenter(candidate);
+      if (distanceKm(center, { lng: x, lat: y }) <= radiusKm) area += discoveryCellAreaKm2(candidate);
+    }
+  }
+  return Math.min(100, 100 * area / (Math.PI * radiusKm ** 2));
 }

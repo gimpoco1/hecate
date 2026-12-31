@@ -30,15 +30,27 @@ export function weeklyJourneyActivity(journeys: DiscoveryJourneyMetric[], now: n
   const weekStart = journeyWeekStart(now);
   const weekEnd = shiftJourneyDay(weekStart, 7);
   const week = journeys.filter(journey => journey.finishedAt >= weekStart && journey.finishedAt < weekEnd);
-  const days = Array.from({ length: 7 }, (_, index) => {
-    const startedAt = shiftJourneyDay(weekStart, index);
-    const finishedAt = shiftJourneyDay(startedAt, 1);
-    const dayJourneys = week.filter(journey => journey.travelledKm > 0 && journey.finishedAt >= startedAt && journey.finishedAt < finishedAt);
-    return { startedAt, journeyCount: dayJourneys.length, travelledKm: dayJourneys.reduce((total, journey) => total + journey.travelledKm, 0), newGroundKm: dayJourneys.reduce((total, journey) => total + journey.newGroundKm, 0) };
-  });
+  const days = dailyJourneyActivity(week.filter(journey => journey.travelledKm > 0), weekStart, 7);
   return {
     ...journeyActivityTotals(week),
-    activeDays: days.filter(day => day.journeyCount > 0).length,
+    activeDays: days.filter(day => day.travelledKm > 0).length,
     days,
   };
+}
+
+/** Bucket by local calendar date, including days that cross a daylight saving transition. */
+export function dailyJourneyActivity(journeys: DiscoveryJourneyMetric[], start: number, count: number): WeeklyJourneyActivity["days"] {
+  const buckets = new Map<number, DiscoveryJourneyMetric[]>();
+  for (const journey of journeys) {
+    const date = new Date(journey.finishedAt);
+    const day = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    const bucket = buckets.get(day);
+    if (bucket) bucket.push(journey);
+    else buckets.set(day, [journey]);
+  }
+  return Array.from({ length: count }, (_, index) => {
+    const startedAt = shiftJourneyDay(start, index);
+    const { journeyCount, travelledKm, newGroundKm } = journeyActivityTotals(buckets.get(startedAt) ?? []);
+    return { startedAt, journeyCount, travelledKm, newGroundKm };
+  });
 }

@@ -1,3 +1,4 @@
+import { formatDistance } from "../distanceFormat";
 import { navigationRoutePaint, navigationRouteHalo } from "../mapRewardPalette";
 import type { MapReward } from "../goalRewards";
 import { Trans } from "react-i18next";
@@ -31,7 +32,7 @@ import {
   type TransportMode,
 } from "../explorationRouting";
 import type { DiscoveryCell } from "../types";
-import { DestinationSearch } from "./DestinationSearch";
+import { DestinationSearch, type CityLookup } from "./DestinationSearch";
 import {
   reverseGeocodeDestination,
   type DestinationResult,
@@ -59,6 +60,10 @@ type Props = {
   navigationPoint: RoutePoint | null;
   activeRoute: PlannedRoute | null;
   searchCity: CityBoundary | null;
+  cityLookup: CityLookup;
+  onRetryCity: () => void;
+  locationIssue: string | null;
+  onOpenSettings: (() => void) | null;
   cells: DiscoveryCell[];
   ready: boolean;
   tracking: boolean;
@@ -68,6 +73,7 @@ type Props = {
   onPanelHeightChange: (height: number) => void;
   onClose: () => void;
   onClear: () => void;
+  locating: boolean;
   onLocate: () => void;
   onStart: (route: PlannedRoute, mode: TransportMode) => void;
 };
@@ -92,6 +98,7 @@ export function ExplorationRoutePlanner({
   navigationPoint,
   activeRoute,
   searchCity,
+  cityLookup, onRetryCity, locationIssue, onOpenSettings,
   cells,
   ready,
   tracking,
@@ -101,13 +108,13 @@ export function ExplorationRoutePlanner({
   onPanelHeightChange,
   onClose,
   onClear,
+  locating,
   onLocate,
   onStart,
 }: Props) {
   useAppTranslation();
   const infoId = useId();
   const [infoOpen, setInfoOpen] = useState(false);
-  const [searchRevision, setSearchRevision] = useState(0);
   const [namePending, setNamePending] = useState(false);
   const [recent, setRecent] = useState<DestinationResult[] | null>(null);
   const [historyError, setHistoryError] = useState("");
@@ -232,11 +239,15 @@ export function ExplorationRoutePlanner({
     if (recentSelection) rememberDestination(recentSelection);
   }, [recentSelection, rememberDestination]);
 
+  const [panelHeight, setPanelHeight] = useState(0);
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!open || !panel) return;
-    const measure = (): void =>
-      onPanelHeightChange(panel.getBoundingClientRect().height);
+    const measure = (): void => {
+      const height = panel.offsetHeight;
+      setPanelHeight(height);
+      onPanelHeightChange(height);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(panel);
@@ -453,10 +464,6 @@ export function ExplorationRoutePlanner({
     const points = [...plan.routes[0].points, ...selected.points];
     const height = map.getContainer().clientHeight;
     const top = Math.min(90, height * 0.2);
-    const panelHeight =
-      open && panelRef.current
-        ? panelRef.current.getBoundingClientRect().height
-        : 130;
     map.fitBounds(
       [
         [
@@ -476,10 +483,10 @@ export function ExplorationRoutePlanner({
           right: 70,
         },
         maxZoom: 16,
-        duration: 650,
+        duration: 450,
       },
     );
-  }, [plan, selected, mapRef, open]);
+  }, [plan, selected, mapRef, open, panelHeight]);
 
   const calculate = async (extraMinutes: number): Promise<void> => {
     if (!origin || !destination || !ready || !directPlans[mode]) return;
@@ -561,6 +568,12 @@ export function ExplorationRoutePlanner({
     explorationPlan.extraMinutes === budget &&
     explorationPlan.mode === mode;
 
+  function changeDestination(): void {
+    setStep("destination");
+    setNamedDestination(null);
+    onClear();
+  }
+
   return open ? (
     <section
       ref={panelRef}
@@ -574,19 +587,21 @@ export function ExplorationRoutePlanner({
     >
       <div className="exploration-route-panel__heading">
         <div className="exploration-route-title">
-          {step === "options" && (
+          {(step === "options" || destination) && (
             <button
               className="exploration-route-back"
               type="button"
-              aria-label={t("Back to destination")}
-              onClick={() => setStep("destination")}
+              data-map-back={!infoOpen || undefined}
+              data-testid={step === "options" ? "route-back" : "route-clear"}
+              aria-label={step === "options" ? t("Back to destination") : t("Clear route")}
+              onClick={step === "options" ? () => setStep("destination") : changeDestination}
             >
               <ArrowLeftIcon size={18} />
             </button>
           )}
           <strong>
-            {step === "destination"
-              ? t("Choose a destination")
+            {!origin ? t("Starting point") : step === "destination"
+              ? destination ? destinationLabel : t("Where to?")
               : t("Choose your route")}
           </strong>
         </div>
@@ -594,16 +609,19 @@ export function ExplorationRoutePlanner({
           <button
             className="exploration-route-close exploration-route-info-toggle"
             type="button"
+            data-map-back={infoOpen || undefined}
+            data-testid="route-info"
             aria-label={t("About these routes")}
             aria-expanded={infoOpen}
             aria-controls={infoId}
             onClick={() => setInfoOpen((current) => !current)}
           >
-            <InfoIcon size={14} strokeWidth={1.5} />
+            <InfoIcon size={18} strokeWidth={1.7} />
           </button>
           <button
             className="exploration-route-close"
             type="button"
+            data-map-back={!infoOpen && !destination && step === "destination" || undefined}
             data-testid="route-planner-close"
             onClick={onClose}
             aria-label={t("Close route planner")}
@@ -627,44 +645,36 @@ export function ExplorationRoutePlanner({
           rel="noreferrer"
         >{t("Search: Photon · © OpenStreetMap contributors")}</a>
       </div>
-      {step === "destination" ? (
+      {!origin ? (
+        <div className="exploration-route-notice">
+          {!locating && <p>{locationIssue ?? t("Find your current location to plan a route.")}</p>}
+          <button type="button" data-testid="route-locate" disabled={locating} onClick={onOpenSettings ?? onLocate}>
+            {locating ? t("Finding your location") : onOpenSettings ? t("Open Settings") : locationIssue ? t("Retry") : t("Find my location")}
+          </button>
+        </div>
+      ) : step === "destination" ? (
         <>
-          <p className="exploration-route-help">{t("Search, tap the map, or choose a saved place.")}</p>
-          <DestinationSearch
-            key={searchRevision}
+          {!destination && <DestinationSearch
             recent={recent}
             historyError={historyError}
             onClearHistory={clearHistory}
             onRemoveRecent={removeRecentDestination}
-            destination={destination}
             near={origin}
             city={searchCity}
+            cityLookup={cityLookup}
+            onRetryCity={onRetryCity}
             onSelect={(result) => {
               setNamedDestination(result);
               onDestinationSelect(result.point);
               mapRef.current?.flyTo({
                 center: [result.point.lng, result.point.lat],
                 zoom: 14,
-                duration: 600,
+                duration: 450,
               });
             }}
-          />
+          />}
           {destination && (
             <div className="exploration-direct-summary">
-              <div className="exploration-route-place">
-                <RouteIcon size={20} />
-                <strong>{destinationLabel}</strong>
-                <button
-                  className="exploration-route-clear"
-                  type="button"
-                  aria-label={t("Clear route")}
-                  onClick={() => {
-                    setNamedDestination(null);
-                    setSearchRevision((revision) => revision + 1);
-                    onClear();
-                  }}
-                >{t("Clear")}</button>
-              </div>
               {destinationError ? (
                 <RouteNotice
                   title={destinationError.title}
@@ -692,7 +702,7 @@ export function ExplorationRoutePlanner({
                               : t("Calculating…")}
                         </strong>
                         {directPlans[profile] && (
-                          <small>{t("{{value0}} ·{{value1}} {{value2}}{{value3}} km", { value0: " ", value1: " ", value2: formatNumber(directPlans[profile].routes[0].distanceKm, 1), value3: " " })}</small>
+                          <small>{formatDistance(directPlans[profile].routes[0].distanceKm)}</small>
                         )}
                       </div>
                     </div>
@@ -724,6 +734,7 @@ export function ExplorationRoutePlanner({
                 <button
                   className="exploration-route-primary"
                   type="button"
+                  data-testid="route-options"
                   onClick={() => setStep("options")}
                 >{t("Next: choose your route")}</button>
               )}
@@ -740,13 +751,13 @@ export function ExplorationRoutePlanner({
             </div>
             <button
               type="button"
-              onClick={() => setStep("destination")}
+              onClick={changeDestination}
               aria-label={t("Change destination")}
             >{t("Change")}</button>
           </div>
           <p className="exploration-route-budget-label" id="route-mode-label">{t("Travel by")}</p>
           <div
-            className="exploration-route-budgets"
+            className="segmented-control exploration-route-budgets"
             role="group"
             aria-labelledby="route-mode-label"
           >
@@ -773,7 +784,7 @@ export function ExplorationRoutePlanner({
             id="exploration-budget-label"
           >{t("Have extra time? Go further, discover more.{{value0}}", { value0: " " })}</p>
           <div
-            className="exploration-route-budgets exploration-route-budgets--time"
+            className="segmented-control exploration-route-budgets exploration-route-budgets--time"
             role="group"
             aria-labelledby="exploration-budget-label"
           >
@@ -857,15 +868,11 @@ export function ExplorationRoutePlanner({
                           ? t("Direct")
                           : t("Discover{{value0}}", { value0: routes.length > 2 ? ` ${index}` : "" })}
                       </strong>
-                      <small>{t("route.cardDistance", { distance: formatNumber(route.distanceKm, 1), newDistance: formatNumber(route.newGroundKm, 1) })}</small>
+                      <small>{formatDistance(route.distanceKm)}</small>
                     </span>
                     <span>
                       <strong>{t("{{value0}} min", { value0: Math.ceil(route.durationSeconds / 60) })}</strong>
-                      <small>
-                        {index === 0
-                          ? t("Baseline")
-                          : t("+{{value0}} min", { value0: Math.max(0, Math.ceil(route.durationSeconds / 60) - Math.ceil(explorationPlan.routes[0].durationSeconds / 60)) })}
-                      </small>
+                      <small className="route-new-ground">{t("{{distance}} of new ground", { distance: formatDistance(route.newGroundKm) })}</small>
                     </span>
                   </button>
                 ))}
@@ -886,19 +893,13 @@ export function ExplorationRoutePlanner({
               disabled={!directPlans[mode] || startingJourney}
               onClick={() => onStart(selected, mode)}
             >
-              {tracking ? t("Start navigation") : t("Start journey")}
+              {!userId ? t("Sign in to start discovering") : tracking ? t("Start navigation") : t("Start journey")}
             </button>
           )}
           {previewEnabled && selected && (budget === 0 || hasExploration) && (
             <button className="exploration-route-preview" type="button" aria-label={t("Preview selected navigation route")} onClick={() => onPreview(selected)}>{t("Preview navigation")}</button>
           )}
         </>
-      )}
-      {!origin && (
-        <div className="exploration-route-notice">
-          <p>{t("Find your current location to plan a route.")}</p>
-          <button type="button" onClick={onLocate}>{t("Find my location")}</button>
-        </div>
       )}
       {!ready && <p role="status">{t("Loading your discovery map…")}</p>}
       {error && (

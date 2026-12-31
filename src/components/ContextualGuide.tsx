@@ -1,18 +1,13 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 import { AnimatePresence } from "motion/react";
 import { useAppTranslation } from "../i18n";
-import { CONTEXTUAL_GUIDES, CONTEXTUAL_GUIDE_RESET_EVENT, contextualGuideDismissed, contextualGuideStorageKey, type ContextualGuideId } from "../contextualGuides";
+import { CONTEXTUAL_GUIDES, dismissContextualGuides, isGuideDismissed, skipContextualGuides, subscribeToGuides, type ContextualGuideId } from "../contextualGuides";
 import { OnboardingTour } from "./OnboardingTour";
 
 /** Introduces a feature where it is used; acknowledging it persists across launches. */
 export function ContextualGuide({ topic }: { topic: ContextualGuideId }) {
   useAppTranslation();
-  const [dismissed, setDismissed] = useState(() => contextualGuideDismissed(localStorage.getItem(contextualGuideStorageKey(topic))));
-  useEffect(() => {
-    const reset = (): void => setDismissed(false);
-    window.addEventListener(CONTEXTUAL_GUIDE_RESET_EVENT, reset);
-    return () => window.removeEventListener(CONTEXTUAL_GUIDE_RESET_EVENT, reset);
-  }, []);
+  const dismissed = useSyncExternalStore(subscribeToGuides, () => isGuideDismissed(topic), () => true);
   useLayoutEffect(() => {
     if (dismissed) return;
     const targetId = `guide-${topic}`;
@@ -21,10 +16,6 @@ export function ContextualGuide({ topic }: { topic: ContextualGuideId }) {
     target.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
   }, [topic, dismissed]);
 
-  function dismiss(): void {
-    localStorage.setItem(contextualGuideStorageKey(topic), "dismissed");
-    setDismissed(true);
-  }
   const guide = CONTEXTUAL_GUIDES[topic];
   return <AnimatePresence>{!dismissed && <OnboardingTour
     targetId={`guide-${topic}`}
@@ -32,7 +23,7 @@ export function ContextualGuide({ topic }: { topic: ContextualGuideId }) {
     description={guide.description}
     descriptionValues={{}}
     gesture="none"
-    onNext={dismiss}
-    onDismiss={dismiss}
+    onNext={() => dismissContextualGuides([topic])}
+    onDismiss={skipContextualGuides}
   />}</AnimatePresence>;
 }

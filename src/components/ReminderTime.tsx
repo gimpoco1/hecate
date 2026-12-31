@@ -1,5 +1,4 @@
 import { t, useAppTranslation, currentLanguage } from "../i18n";
-import { createPortal } from "react-dom";
 import { useId, useRef, useState } from "react";
 import { errorHaptic, selectionHaptic } from "../haptics";
 
@@ -39,7 +38,7 @@ export function   ReminderTime({ value, title, disabled, onChange }: Props) {
       >
         {formatted}
       </button>
-      {createPortal(<div
+      <div
         ref={picker}
         id={id}
         popover="auto"
@@ -100,7 +99,7 @@ export function   ReminderTime({ value, title, disabled, onChange }: Props) {
             }}
           >{t("Save time")}</button>
         </div>
-      </div>, document.body)}
+      </div>
     </>
   );
 }

@@ -1,3 +1,5 @@
+import { JourneyInvitation } from "./JourneyInvitation";
+import { SheetDialog, SheetHeader } from "./SheetDialog";
 import { t, useAppTranslation, currentLanguage } from "../i18n";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
@@ -14,12 +16,15 @@ import {
 } from "@mdi/js";
 import {
   currentWorldMilestone,
+  worldLevelLabel,
   nextWorldMilestone,
   WORLD_MILESTONE_TIERS,
   worldMilestoneProgress,
   type WorldMilestoneTier,
 } from "../badges";
-import { ArrowLeftIcon, XIcon } from "./Icons";
+import { ChevronIcon } from "./Icons";
+import { formatDistance } from "../distanceFormat";
+import { discoveryRecords, type JourneyHistoryEntry } from "../journeyHistory";
 import type { WalkingStats } from "../walkingStats";
 
 type WorldMilestoneIconProps = {
@@ -56,6 +61,7 @@ function formatWorldMilestoneDistance(distanceKm: number): string {
 }
 
 function formatWalkingStatDistance(distanceKm: number): string {
+  if (distanceKm < 1) return formatDistance(distanceKm);
   return `${distanceKm.toLocaleString(currentLanguage(), {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
@@ -123,6 +129,8 @@ export function WorldMilestones({ travelledKm }: WorldMilestonesProps) {
 }
 
 type GlobalMilestonesSheetProps = {
+  journeys: JourneyHistoryEntry[];
+  onRecap: (journey: JourneyHistoryEntry) => void;
   open: boolean;
   discoveryDistance: number;
   travelledKm: number;
@@ -141,6 +149,8 @@ type WalkingStatsOverviewProps = {
 };
 
 type WalkingPersonalBestsProps = {
+  journeys: JourneyHistoryEntry[];
+  onRecap: (journey: JourneyHistoryEntry) => void;
   walkingStats: WalkingStats;
   headingId: string;
 };
@@ -154,7 +164,6 @@ export function WalkingStatsOverview({
   useAppTranslation();
   const current = currentWorldMilestone(travelledKm);
   const next = nextWorldMilestone(travelledKm);
-  const level = WORLD_MILESTONE_TIERS.findIndex(({ id }) => id === current.id) + 1;
   const remainingKm = next ? Math.max(0, next.thresholdKm - travelledKm) : 0;
   const progress = worldMilestoneProgress(travelledKm);
   const headerRef = useRef<HTMLDivElement>(null);
@@ -164,7 +173,7 @@ export function WalkingStatsOverview({
   const [heroFits, setHeroFits] = useState(false);
   const discoveryLabel = t("New ground");
   const discoveryValue = formatWalkingStatDistance(discoveryDistance);
-  const levelLabel = t("Lv. {{value0}}", { value0: level });
+  const levelLabel = worldLevelLabel(current);
 
   useLayoutEffect(() => {
     const header = headerRef.current;
@@ -203,7 +212,7 @@ export function WalkingStatsOverview({
           </span>
           <span>
             <span>
-              <small>{levelLabel}</small>
+              <small className="world-level">{levelLabel}</small>
               <strong ref={titleRef}>{current.title}</strong>
             </span>
             <small>
@@ -244,14 +253,31 @@ export function WalkingStatsOverview({
 }
 
 export function WalkingPersonalBests({
+  journeys, onRecap,
   walkingStats,
   headingId,
 }: WalkingPersonalBestsProps) {
   useAppTranslation();
+  const { first, mostNewGround } = discoveryRecords(journeys);
   return (
     <section className="walking-personal-bests" aria-labelledby={headingId}>
       <h3 id={headingId}>{t("Personal bests")}</h3>
+      {first && <button className="first-street" type="button" data-testid="first-street" onClick={() => onRecap(first)}>
+        <span><strong>{t("Your first discovery")}</strong>
+          <small>{[...first.cityNames, formatWalkingStatDate(first.startedAt)].join(" · ")}</small>
+        </span>
+        <ChevronIcon size={18} />
+      </button>}
       <dl>
+        {mostNewGround && <div>
+          <dt><button type="button" className="journey-history-recap" data-testid="record-journey" onClick={() => onRecap(mostNewGround)}>
+            {t("Most new ground")} <ChevronIcon size={16} />
+          </button></dt>
+          <dd>
+            <strong>{formatDistance(mostNewGround.newGroundKm)}</strong>
+            <small>{formatWalkingStatDate(mostNewGround.finishedAt)}</small>
+          </dd>
+        </div>}
         <div>
           <dt>{t("Longest walk")}</dt>
           <dd>
@@ -281,6 +307,7 @@ export function WalkingPersonalBests({
 }
 
 export function GlobalMilestonesSheet({
+  journeys, onRecap,
   open,
   discoveryDistance,
   travelledKm,
@@ -294,45 +321,29 @@ export function GlobalMilestonesSheet({
   if (!open) return null;
 
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
+    <SheetDialog className="sheet-backdrop" labelledBy="walking-stats-title" onDismiss={onBack}>
       <section
         className="sheet global-milestones-sheet"
         onClick={(event) => event.stopPropagation()}
-        aria-modal="true"
-        role="dialog"
-        aria-labelledby="walking-stats-title"
       >
-        <button
-          data-swipe-back className="icon-button walking-stats-back"
-          type="button"
-          onClick={onBack}
-          aria-label={backLabel}
-        >
-          <ArrowLeftIcon />
-        </button>
-        <button
-          className="icon-button sheet__close"
-          type="button"
-          onClick={onClose}
-          aria-label={t("Close walking stats")}
-        >
-          <XIcon />
-        </button>
-        <div className="eyebrow">{t("Your activity")}</div>
-        <h2 id="walking-stats-title">{t("Walking stats")}</h2>
-        <p>{t("Your recorded journeys, personal bests, and worldwide progress.")}</p>
-        <WalkingStatsOverview
-          discoveryDistance={discoveryDistance}
-          travelledKm={travelledKm}
-          walkingStats={walkingStats}
-          discoveredCityCount={discoveredCityCount}
-        />
-        <WalkingPersonalBests
-          walkingStats={walkingStats}
-          headingId="walking-stats-personal-bests-title"
-        />
+        <SheetHeader id="walking-stats-title" testId="stats" title={t("Walking stats")} eyebrow={t("Your activity")}
+          backLabel={backLabel} closeLabel={t("Close walking stats")} onBack={onBack} onClose={onClose} />
+        {walkingStats.walkCount === 0 && journeys.length === 0 ? <JourneyInvitation /> : <>
+          <WalkingStatsOverview
+            discoveryDistance={discoveryDistance}
+            travelledKm={travelledKm}
+            walkingStats={walkingStats}
+            discoveredCityCount={discoveredCityCount}
+          />
+          <WalkingPersonalBests
+            onRecap={onRecap}
+            journeys={journeys}
+            walkingStats={walkingStats}
+            headingId="walking-stats-personal-bests-title"
+          />
+        </>}
         <WorldMilestones travelledKm={travelledKm} />
       </section>
-    </div>
+    </SheetDialog>
   );
 }

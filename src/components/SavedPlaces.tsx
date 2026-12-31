@@ -1,3 +1,4 @@
+import { SheetDialog, SheetHeader } from "./SheetDialog";
 import { t, useAppTranslation, currentLanguage } from "../i18n";
 import { errorDiagnostic } from "../diagnostics";
 import { useEffect, useRef, useState } from "react";
@@ -14,7 +15,7 @@ import { loadMapStyle } from "../mapStyle";
 import { useAppearance } from "../appearance";
 import { applyMapAppearance } from "../mapAppearance";
 import { collapseMapAttribution } from "../mapAttribution";
-import { ArrowLeftIcon, ChevronIcon, SaveIcon, XIcon } from "./Icons";
+import { ChevronIcon, SaveIcon } from "./Icons";
 
 maplibregl.setWorkerUrl(mapWorkerUrl);
 
@@ -171,33 +172,13 @@ export function SavedPlacesSheet({
   const activeGroup = groups.find((group) => group.id === activeCategoryId);
 
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
+    <SheetDialog className="sheet-backdrop" labelledBy="saved-places-title" onDismiss={onBack}>
       <section
-        className="sheet saved-places-sheet"
+        className="sheet profile-collection-sheet saved-places-sheet"
         onClick={(event) => event.stopPropagation()}
-        aria-modal="true"
-        role="dialog"
-        aria-labelledby="saved-places-title"
       >
-        <button
-          data-swipe-back className="icon-button walking-stats-back"
-          type="button"
-          onClick={onBack}
-          aria-label={t("Back to profile")}
-        >
-          <ArrowLeftIcon />
-        </button>
-        <button
-          className="icon-button sheet__close"
-          type="button"
-          onClick={onClose}
-          aria-label={t("Close saved places")}
-        >
-          <XIcon />
-        </button>
-        <div className="eyebrow">{t("Your collection")}</div>
-        <h2 id="saved-places-title">{t("Saved places")}</h2>
-        <p>{t("Keep your favourite places organised and return to them on the map.")}</p>
+        <SheetHeader id="saved-places-title" testId="saved-places" title={t("Saved places")} eyebrow={t("Your collection")}
+          backLabel={t("Back to profile")} closeLabel={t("Close saved places")} onBack={onBack} onClose={onClose} />
 
         <section className="saved-places-overview" aria-label={t("Saved places summary")}>
           <span>
@@ -293,7 +274,7 @@ export function SavedPlacesSheet({
                             <span>
                               <button
                                 type="button"
-                                onClick={() => setConfirmingRemovalId(null)}
+                                data-swipe-back onClick={() => setConfirmingRemovalId(null)}
                               >{t("Cancel")}</button>
                               <button
                                 type="button"
@@ -324,6 +305,6 @@ export function SavedPlacesSheet({
           </section>
         )}
       </section>
-    </div>
+    </SheetDialog>
   );
 }

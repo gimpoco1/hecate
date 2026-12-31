@@ -2,11 +2,11 @@
   --forest: #e6edf0;
   --lime: #d9f26a;
   --paper: #20292e;
-  --muted: #bac7ce;
+  --muted: #bfced4;
   --theme-text: #e8edf0;
   --theme-text-rgb: 232, 237, 240;
-  --theme-text-muted: #bac7ce;
-  --theme-text-muted-rgb: 186, 199, 206;
+  --theme-text-muted: #bfced4;
+  --theme-text-muted-rgb: 191, 206, 212;
   --theme-text-accent: #bdd78e;
   --theme-text-accent-rgb: 189, 215, 142;
   --theme-text-danger: #f0aa98;
@@ -54,7 +54,7 @@
 :root[data-theme="dark"] .favorite-marker { --forest: #213c3b; --paper: #20292e; }
 
 :root[data-theme="dark"] .map-actions button,
-:root[data-theme="dark"] .avatar-button,
+:root[data-theme="dark"] :is(.avatar-button, .brand__mark),
 :root[data-theme="dark"] .icon-button {
   color: #eef4ef;
   background: #243139;
@@ -75,8 +75,6 @@
 :root[data-theme="dark"] .account-card__avatar,
 :root[data-theme="dark"] .account-favorites__category-icon { background: #244440; color: #e1f28b; }
 :root[data-theme="dark"] .user-marker { background: #ffffff; }
-:root[data-theme="dark"] .user-marker--located .user-marker__dot,
-:root[data-theme="dark"] .user-marker--tracking .user-marker__dot { background: #0a84ff; border-color: #d9efff; }
 
 :root[data-theme="dark"] .map-stage > .map.maplibregl-map { background: #131f30; }
 :root[data-theme="dark"] .achievement-card__progress { background: rgba(240, 244, 235, 0.18); }
@@ -98,8 +96,13 @@
 :root[data-theme="dark"] .hecate-mark__flame { stroke: #6f91a5; fill: #d9f26a; }
 :root[data-theme="dark"] .hecate-mark__bowl { fill: #a4becc; }
 :root[data-theme="dark"] .hecate-mark__handle { fill: #6f91a5; }
-:root[data-theme="dark"] .brand__mark { background: radial-gradient(circle at 50% 40%, #30404d, #1c2935); border-color: #566e7e; }
+:root[data-theme="dark"] .brand__mark .hecate-mark__flame { fill: #f5ff58; }
 
-.hecate-mark--image { object-fit: cover; border-radius: 50%; }
-:root[data-theme="dark"] .hecate-mark--image { filter: none; }
-.brand__mark .hecate-mark--image { width: 100%; height: 100%; border-radius: 50%; }
+
+:root[data-theme="dark"] :is(.account-activity-grid, .collection-card, .journey-week, .journey-weekly, .journey-stats-card, .account-profile-card) {
+  background: #2c3941;
+  border-color: #40515a;
+}
+:root[data-theme="dark"] .weekly-metric__track { background: #42515b; }
+:root[data-theme="dark"] .achievement-celebration__burst span:nth-child(even) { background: var(--theme-text-accent); }
+:root[data-theme="dark"] .achievement-celebration__burst span:nth-child(3n) { background: var(--theme-text-warm); }

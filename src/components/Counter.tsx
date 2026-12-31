@@ -1,5 +1,5 @@
 import { decimalSeparator, useAppTranslation } from "../i18n";
-import { motion, useSpring, useTransform, type MotionValue } from "motion/react";
+import { motion, useReducedMotion, useSpring, useTransform, type MotionValue } from "motion/react";
 import { useEffect } from "react";
 import "./Counter.css";
 
@@ -8,18 +8,16 @@ export type CounterPlace = number | ".";
 type CounterNumberProps = {
   motionValue: MotionValue<number>;
   number: number;
-  height: number;
 };
 
 function CounterNumber({
   motionValue,
   number,
-  height,
 }: CounterNumberProps) {
   const y = useTransform(motionValue, (latest) => {
     const placeValue = latest % 10;
     const offset = (10 + number - placeValue) % 10;
-    return (offset > 5 ? offset - 10 : offset) * height;
+    return (offset > 5 ? offset - 10 : offset) * 100 + "%";
   });
 
   return (
@@ -42,14 +40,13 @@ function valueAtPlace(value: number, place: number): number {
 type CounterDigitProps = {
   place: CounterPlace;
   value: number;
-  height: number;
 };
 
-function CounterDigit({ place, value, height }: CounterDigitProps) {
+function CounterDigit({ place, value }: CounterDigitProps) {
   useAppTranslation();
   if (place === ".") {
     return (
-      <span className="counter-digit counter-digit--decimal" style={{ height }}>
+      <span className="counter-digit counter-digit--decimal">
         {decimalSeparator()}
       </span>
     );
@@ -57,19 +54,20 @@ function CounterDigit({ place, value, height }: CounterDigitProps) {
 
   const placeValue = valueAtPlace(value, place);
   const animatedValue = useSpring(placeValue);
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
-    animatedValue.set(placeValue);
-  }, [animatedValue, placeValue]);
+    if (reducedMotion) animatedValue.jump(placeValue);
+    else animatedValue.set(placeValue);
+  }, [animatedValue, placeValue, reducedMotion]);
 
   return (
-    <span className="counter-digit" style={{ height }}>
+    <span className="counter-digit">
       {Array.from({ length: 10 }, (_, number) => (
         <CounterNumber
           key={number}
           motionValue={animatedValue}
           number={number}
-          height={height}
         />
       ))}
     </span>
@@ -79,20 +77,18 @@ function CounterDigit({ place, value, height }: CounterDigitProps) {
 type CounterProps = {
   value: number;
   places: CounterPlace[];
-  fontSize: number;
   gap: number;
 };
 
-export function Counter({ value, places, fontSize, gap }: CounterProps) {
+export function Counter({ value, places, gap }: CounterProps) {
   return (
     <span className="counter-container" aria-hidden="true">
-      <span className="counter-counter" style={{ fontSize, gap }}>
+      <span className="counter-counter" style={{ gap }}>
         {places.map((place) => (
           <CounterDigit
             key={place}
             place={place}
             value={value}
-            height={fontSize}
           />
         ))}
       </span>

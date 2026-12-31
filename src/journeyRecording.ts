@@ -50,7 +50,11 @@ async function verifyJourneyCity(point: Coordinate, signal: AbortSignal): Promis
 }
 
 /** Validate fixes before they can change the route, discovery cells or journal. */
-export function createJourneyRecordingTracker(tracker: LocationTracker, cities: CityBoundary[]): LocationTracker {
+export function createJourneyRecordingTracker(
+  tracker: LocationTracker,
+  cities: CityBoundary[],
+  onSignalChange?: (signal: "weak" | "usable") => void,
+): LocationTracker {
   let active = false;
   let previous: Coordinate | undefined;
   let knownCities = [...cities];
@@ -66,7 +70,10 @@ export function createJourneyRecordingTracker(tracker: LocationTracker, cities: 
         onError(error);
       };
       await tracker.start((point) => {
-        if (!active || !isUsableGpsPoint(point)) return;
+        if (!active) return;
+        const usable = isUsableGpsPoint(point);
+        onSignalChange?.(usable ? "usable" : "weak");
+        if (!usable) return;
         queue = queue.then(async () => {
           if (!active) return;
           // Ignore duplicate/out-of-order fixes instead of comparing them with a newer position.
